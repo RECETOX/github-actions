@@ -54,7 +54,7 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: mamba-org/setup-micromamba@v2
+      - uses: mamba-org/setup-micromamba@v3
         with:
           environment-name: smoke
           create-args: >-
