@@ -1,0 +1,211 @@
+# RECETOX org reusable workflow: Python package CI.
+#
+# uv-only policy (D7) + declared-support-range consistency gate + lint (ruff)
+# + type check (mypy) + pytest matrix + coverage (Codecov).
+#
+# Usage in a package repository (.github/workflows/ci.yml):
+#
+#   name: CI
+#   on: [push, pull_request]
+#   permissions:
+#     contents: read
+#   jobs:
+#     ci:
+#       uses: RECETOX/github-actions/.github/workflows/python-package.yml@v1
+#       with:
+#         extras: "[test]"
+#         exclude: '["3.11+windows-latest"]'   # only genuine deviations, with an issue link
+#
+# Defaults: ALL officially supported CPython versions (versions/python-versions.json)
+# on ubuntu-latest, windows-latest and macos-latest. Tests must be CI-safe: anything
+# that cannot run here must self-skip (pytest markers) and be executed by a
+# repo-owned dedicated workflow.
+#
+# Requirements on the calling repository (enforced by the `policy` job and by
+# actions/setup-python-env): PEP 621 pyproject.toml, a committed uv.lock, no
+# poetry/pipenv/conda-env/setup.py/hand-written requirements files.
+name: python-package (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      python_versions:
+        description: 'JSON list of CPython versions, or "auto" for the org-managed list'
+        type: string
+        required: false
+        default: auto
+      os:
+        description: JSON list of runner labels
+        type: string
+        required: false
+        default: '["ubuntu-latest","windows-latest","macos-latest"]'
+      exclude:
+        description: 'JSON list of excluded cells, e.g. ["3.14+windows-latest"] or [{"python":"3.14","os":"windows-latest"}]'
+        type: string
+        required: false
+        default: "[]"
+      extras:
+        description: 'Package extras to install for testing, e.g. "[test]"'
+        type: string
+        required: false
+        default: ""
+      run_lint:
+        description: Run ruff lint + format check
+        type: boolean
+        required: false
+        default: true
+      run_typecheck:
+        description: Run mypy (repo must ship a mypy config; otherwise a warning is emitted)
+        type: boolean
+        required: false
+        default: true
+      coverage:
+        description: codecov | none
+        type: string
+        required: false
+        default: codecov
+      pytest_args:
+        description: Extra arguments appended to pytest
+        type: string
+        required: false
+        default: ""
+      working-directory:
+        description: Package root relative to the repository root
+        type: string
+        required: false
+        default: "."
+    secrets:
+      codecov_token:
+        description: Optional Codecov token (public repos work tokenless)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan CI matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: RECETOX/github-actions
+          ref: main # org defaults (matrix list); pinned workflow logic comes via the caller's @vN tag
+          path: .recetox-actions
+      - id: plan
+        env:
+          INPUT_PYTHON_VERSIONS: ${{ inputs.python_versions }}
+          INPUT_OS: ${{ inputs.os }}
+          INPUT_EXCLUDE: ${{ inputs.exclude }}
+        run: |
+          python .recetox-actions/tools/plan_matrix.py > "${RUNNER_TEMP}/matrix.json"
+          echo "matrix=$(cat "${RUNNER_TEMP}/matrix.json")" >> "$GITHUB_OUTPUT"
+          cat "${RUNNER_TEMP}/matrix.json"
+
+  policy:
+    name: Policy (uv-only + declared range)
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: RECETOX/github-actions
+          ref: main
+          path: .recetox-actions
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: uv-only policy (D7)
+        working-directory: ${{ inputs.working-directory }}
+        run: python "${{ github.workspace }}/.recetox-actions/tools/check_uv_only.py" .
+      - name: Declared range vs CI matrix
+        env:
+          MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
+        working-directory: ${{ inputs.working-directory }}
+        run: python "${{ github.workspace }}/.recetox-actions/tools/check_declared_range.py"
+
+  lint:
+    name: Lint (ruff)
+    if: inputs.run_lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: pyenv
+        uses: RECETOX/github-actions/actions/setup-python-env@v1
+        with:
+          python-version: "3.12"
+          working-directory: ${{ inputs.working-directory }}
+      - name: ruff check
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          RUFF_V="$(grep '^ruff==' '${{ steps.pyenv.outputs.constraints }}' | cut -d= -f3)"
+          uvx "ruff==${RUFF_V}" check .
+      - name: ruff format --check
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          RUFF_V="$(grep '^ruff==' '${{ steps.pyenv.outputs.constraints }}' | cut -d= -f3)"
+          uvx "ruff==${RUFF_V}" format --check .
+
+  typecheck:
+    name: Type check (mypy)
+    if: inputs.run_typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: pyenv
+        uses: RECETOX/github-actions/actions/setup-python-env@v1
+        with:
+          python-version: "3.12"
+          extras: ${{ inputs.extras }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: mypy
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if ! grep -q '^\[tool\.mypy\]' pyproject.toml 2>/dev/null && [ ! -f mypy.ini ] && [ ! -f setup.cfg ]; then
+            echo "::warning title=no mypy config::add [tool.mypy] to pyproject.toml (see python-package-template)"
+            exit 0
+          fi
+          MYPY_V="$(grep '^mypy==' '${{ steps.pyenv.outputs.constraints }}' | cut -d= -f3)"
+          # --with injects the org-pinned mypy into the locked project env
+          # without touching uv.lock.
+          uv run --no-sync --with "mypy==${MYPY_V}" mypy .
+
+  test:
+    name: Test ${{ matrix.python }} / ${{ matrix.os }}
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: pyenv
+        uses: RECETOX/github-actions/actions/setup-python-env@v1
+        with:
+          python-version: ${{ matrix.python }}
+          extras: ${{ inputs.extras }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: pytest
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          INJECT=()
+          if ! uv run --no-sync python -c 'import pytest' >/dev/null 2>&1; then
+            echo "::warning title=pytest not in the project env::uv add --optional test pytest pytest-cov"
+            PT="$(grep '^pytest==' '${{ steps.pyenv.outputs.constraints }}' | cut -d= -f3)"
+            PC="$(grep '^pytest-cov==' '${{ steps.pyenv.outputs.constraints }}' | cut -d= -f3)"
+            INJECT=(--with "pytest==${PT}" --with "pytest-cov==${PC}")
+          fi
+          # plain `pytest`: the whole suite must be CI-safe (self-skipping tests,
+          # never a deselected subset).
+          uv run --no-sync "${INJECT[@]}" pytest -v ${{ inputs.pytest_args }}
+      - name: Upload coverage
+        if: inputs.coverage == 'codecov' && always()
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.codecov_token }}
+          fail_ci_if_error: false
+          flags: ${{ matrix.os }}-py${{ matrix.python }}
+          working-directory: ${{ inputs.working-directory }}

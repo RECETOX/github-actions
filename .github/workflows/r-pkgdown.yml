@@ -1,0 +1,128 @@
+# ---------------------------------------------------------------------------
+# RECETOX reusable workflow: build (and optionally deploy) a pkgdown site.
+#
+# Builds the documentation site with pkgdown on ubuntu, uploads it as a
+# workflow artifact, and optionally deploys it to a GitHub Pages branch.
+#
+# Usage -- from a package repository's .github/workflows/pkgdown.yml:
+#
+#   name: Docs
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#   permissions:
+#     contents: read
+#   jobs:
+#     site:
+#       uses: RECETOX/github-actions/.github/workflows/r-pkgdown.yml@v1
+#       # Only deploy on pushes to the default branch; PRs still build.
+#       with:
+#         deploy: ${{ github.event_name == 'push' }}
+#
+# Notes:
+#   * Docs always build on a single ubuntu runner; no os/r_versions matrix
+#     inputs on purpose (the site must not depend on the build host).
+#   * Deploy needs GITHUB_TOKEN with contents: write -- requested only by the
+#     deploy job. The gh-pages branch is created on first deploy.
+#   * The org's three live pkgdown sites are NOT configured the same way, so the
+#     caller has to say which one it is (audited 2026-12-17):
+#       mzmlr            Pages source = main:/        -> deploy: false here.
+#                        Its site lives in the default branch; pointing this job
+#                        at main would fight with that arrangement.
+#       recetox-aplcms   Pages source = lfs:/         -> deploy_branch: lfs
+#       mzspeclib-r      workflow exists, Pages NOT enabled -> the deploy step is
+#                        a no-op that reports success. Enable Pages or drop the
+#                        caller; a green deploy job that published nowhere is the
+#                        worst kind of green.
+#   * Python repos do not use this file: their docs live on Read the Docs (D2').
+#   * Pinned action majors: r-lib/actions v2, actions/* v4/v5,
+#     peaceiris/actions-gh-pages v4 -- see versions/r-versions.json.
+# ---------------------------------------------------------------------------
+name: R pkgdown site (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Path to the R package root, relative to the repository root.
+        required: false
+        type: string
+        default: '.'
+      deploy:
+        description: >-
+          Deploy the site to GitHub Pages. Set this to true only from a
+          branch-push context (e.g. pushes to main); PRs should build only.
+        required: false
+        type: boolean
+        default: true
+      deploy_branch:
+        description: Branch the site is pushed to (GitHub Pages branch).
+        required: false
+        type: string
+        default: gh-pages
+      destination_dir:
+        description: >-
+          Directory inside the Pages branch that becomes the site root ('.' =
+          the branch root). Only needed by repos that share a Pages branch.
+        required: false
+        type: string
+        default: '.'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the package
+        uses: actions/checkout@v5
+
+      - name: Set up R environment
+        # Shared composite action (deps in one place):
+        # actions/setup-r-env/action.yml in this repository. 'local:.'
+        # installs the package itself; 'website' pulls Config/Needs/website.
+        uses: RECETOX/github-actions/actions/setup-r-env@v1
+        with:
+          r-version: release
+          extra-packages: any::pkgdown, local:.
+          needs: website
+          working-directory: ${{ inputs.working-directory }}
+
+      - name: Build site
+        working-directory: ${{ inputs.working-directory }}
+        shell: bash
+        run: Rscript -e 'pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)'
+
+      - name: Upload site artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkgdown-site
+          path: ${{ inputs.working-directory }}/docs
+          retention-days: 7
+          # Keep .nojekyll and friends.
+          include-hidden-files: true
+
+  deploy:
+    name: Deploy site
+    needs: build
+    if: ${{ inputs.deploy }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download site artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pkgdown-site
+          path: site
+
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site
+          publish_branch: ${{ inputs.deploy_branch }}
+          destination_dir: ${{ inputs.destination_dir }}

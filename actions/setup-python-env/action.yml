@@ -1,0 +1,94 @@
+name: RECETOX setup python env (uv)
+description: >
+  The only supported way to create a Python CI environment in this org
+  (policy D7): installs the org-pinned uv, then installs the project from its
+  committed uv.lock with `uv sync --locked`. Repos still using poetry,
+  pip-only installs, setup.py or conda environment files are rejected here with
+  a pointer to the conversion runbook. The CPython interpreter itself comes from
+  actions/setup-python; every dependency operation is uv.
+author: RECETOX
+
+inputs:
+  python-version:
+    description: CPython version to install (matrix value or explicit pin)
+    default: "3.12"
+  extras:
+    description: 'Extras to install, e.g. "[test]" -> uv sync --extra test'
+    default: ""
+  working-directory:
+    description: Package root relative to the workspace
+    default: "."
+  policy:
+    description: >-
+      Run the uv-only policy guard before installing (turn off only for a
+      time-boxed migration branch, never on main).
+    type: boolean
+    default: true
+
+outputs:
+  constraints:
+    description: Path of the exported central tool-constraints file
+    value: ${{ steps.uv.outputs.constraints }}
+  venv:
+    description: Path of the created virtualenv
+    value: ${{ steps.sync.outputs.venv }}
+
+runs:
+  using: composite
+  steps:
+    - name: Guard - uv is the only supported manager (D7)
+      if: inputs.policy
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        fail=0
+        err() { echo "::error::$1"; fail=1; }
+        [ -f pyproject.toml ] || err "no pyproject.toml - a uv project needs one"
+        [ -f uv.lock ]        || err "uv.lock missing - run 'uv lock' and commit it"
+        for f in poetry.lock Pipfile Pipfile.lock conda-lock.yml; do
+          [ -f "$f" ] && err "$f found: poetry/pipenv are not supported, convert to uv (docs/MIGRATING.md#convert-to-uv)"
+        done
+        for f in environment.yml environment.yaml; do
+          [ -f "$f" ] && err "$f found: conda environments are not used for Python (D7); conda stays only as a published *channel* checked by conda-smoke.yml"
+        done
+        [ -f setup.py ] && err "setup.py found: builds must be declarative PEP 621 [build-system] (no setup.py)"
+        if [ -f pyproject.toml ]; then
+          grep -q '^\[tool\.poetry\]' pyproject.toml \
+            && err "[tool.poetry] in pyproject.toml: convert the metadata to PEP 621 and use uv"
+          grep -qE '^\[tool\.pdm\]' pyproject.toml \
+            && err "[tool.pdm] in pyproject.toml: pdm is not supported, use uv"
+        fi
+        exit "$fail"
+
+    - name: Set up CPython interpreter
+      uses: actions/setup-python@v6
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install pinned uv
+      id: uv
+      uses: RECETOX/github-actions/actions/setup-uv@v1
+      with:
+        lockfile: ${{ inputs.working-directory }}/uv.lock
+
+    - name: Install project from lockfile
+      id: sync
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        ARGS=(--locked)
+        EXTRA='${{ inputs.extras }}'
+        if [ -n "$EXTRA" ]; then
+          # accept "[test]", "[test,docs]" or "test" -> repeated --extra flags
+          CLEAN="$(printf '%s' "$EXTRA" | tr -d '[]"')"
+          IFS=', ' read -r -a ARR <<< "$CLEAN" || true
+          for e in "${ARR[@]:-}"; do [ -n "$e" ] && ARGS+=(--extra "$e"); done
+        fi
+        # --locked = the committed uv.lock must match pyproject.toml exactly;
+        # a stale lockfile fails here instead of silently testing other deps.
+        uv sync "${ARGS[@]}"
+        VENV="$(uv run --no-sync python -c 'import sys; print(sys.prefix)')"
+        echo "venv=${VENV}" >> "$GITHUB_OUTPUT"
+        echo "VIRTUAL_ENV=${VENV}" >> "$GITHUB_ENV"

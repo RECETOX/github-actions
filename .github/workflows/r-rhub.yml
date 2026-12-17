@@ -1,0 +1,172 @@
+# ---------------------------------------------------------------------------
+# RECETOX reusable workflow: R-hub checks (containers + Windows/macOS).
+#
+# Modelled on the canonical r-hub v1 workflow shipped by RECETOX/mzmlr
+# (itself generated with rhub::rhub_setup()): a `setup` job resolves the
+# platform matrix, `linux-containers` runs the Debian/Fedora containers on
+# GitHub runners and `other-platforms` runs Windows & macOS directly.
+#
+# Usage -- from a package repository's .github/workflows/rhub.yml (trigger it
+# manually; r-hub runs are slow and should not run on every push):
+#
+#   name: R-hub
+#   on:
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#   jobs:
+#     rhub:
+#       uses: RECETOX/github-actions/.github/workflows/r-rhub.yml@v1
+#       secrets:
+#         rhub_token: ${{ secrets.RHUB_TOKEN }}
+#
+# Notes:
+#   * RHUB_TOKEN is only needed for private repositories / paid r-hub
+#     resources; public repos work without it.
+#   * The r-hub v1 actions operate on the repository ROOT; the
+#     working-directory input is honoured for artifact collection only -- for
+#     packages in subdirectories use r-package.yml instead.
+#   * Pinned action majors: r-hub/actions v1 -- see versions/r-versions.json.
+# ---------------------------------------------------------------------------
+name: R-hub check (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: >-
+          Path to the R package root, relative to the repository root (used
+          for the check-result artifacts; see the header note about the
+          r-hub actions expecting the package at the repository root).
+        required: false
+        type: string
+        default: '.'
+      config:
+        description: >-
+          Comma-separated list of r-hub platforms, passed to
+          r-hub/actions/setup@v1. 'auto' lets r-hub decide; the full list is
+          at https://r-hub.github.io/containers/.
+        required: false
+        type: string
+        default: linux,windows,macos
+    secrets:
+      rhub_token:
+        description: >-
+          r-hub token (https://r-hub.r-lib.org). Optional: public
+          repositories can run without it.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: Resolve platforms
+    runs-on: ubuntu-latest
+    outputs:
+      containers: ${{ steps.rhub-setup.outputs.containers }}
+      platforms: ${{ steps.rhub-setup.outputs.platforms }}
+    steps:
+      - name: Resolve r-hub platform matrix
+        id: rhub-setup
+        uses: r-hub/actions/setup@v1
+        with:
+          config: ${{ inputs.config }}
+
+  linux-containers:
+    name: ${{ matrix.config.label }}
+    needs: setup
+    if: ${{ needs.setup.outputs.containers != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        config: ${{ fromJSON(needs.setup.outputs.containers) }}
+    container:
+      image: ${{ matrix.config.container }}
+    steps:
+      - name: Check out the package
+        uses: r-hub/actions/checkout@v1
+
+      - name: Report platform info
+        uses: r-hub/actions/platform-info@v1
+        with:
+          token: ${{ secrets.rhub_token }}
+          job-config: ${{ matrix.config.job-config }}
+
+      - name: Install dependencies
+        uses: r-hub/actions/setup-deps@v1
+        with:
+          token: ${{ secrets.rhub_token }}
+          job-config: ${{ matrix.config.job-config }}
+
+      - name: Run R CMD check
+        uses: r-hub/actions/run-check@v1
+        with:
+          token: ${{ secrets.rhub_token }}
+          job-config: ${{ matrix.config.job-config }}
+
+      - name: Comment check summary
+        uses: r-hub/actions/comment-check-summary@v1
+        with:
+          token: ${{ secrets.rhub_token }}
+          job-config: ${{ matrix.config.job-config }}
+
+      - name: Save check results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rhub-container-${{ strategy.job-index }}-check-results
+          path: ${{ inputs.working-directory }}/check
+          if-no-files-found: ignore
+
+  other-platforms:
+    name: ${{ matrix.config.label }}
+    needs: setup
+    if: ${{ needs.setup.outputs.platforms != '[]' }}
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config: ${{ fromJSON(needs.setup.outputs.platforms) }}
+    steps:
+      - name: Check out the package
+        uses: r-hub/actions/checkout@v1
+
+      - name: Set up R
+        uses: r-hub/actions/setup-r@v1
+        with:
+          job-config: ${{ matrix.config.job-config }}
+          token: ${{ secrets.rhub_token }}
+
+      - name: Report platform info
+        uses: r-hub/actions/platform-info@v1
+        with:
+          token: ${{ secrets.rhub_token }}
+          job-config: ${{ matrix.config.job-config }}
+
+      - name: Install dependencies
+        uses: r-hub/actions/setup-deps@v1
+        with:
+          token: ${{ secrets.rhub_token }}
+          job-config: ${{ matrix.config.job-config }}
+
+      - name: Run R CMD check
+        uses: r-hub/actions/run-check@v1
+        with:
+          token: ${{ secrets.rhub_token }}
+          job-config: ${{ matrix.config.job-config }}
+
+      - name: Comment check summary
+        uses: r-hub/actions/comment-check-summary@v1
+        with:
+          token: ${{ secrets.rhub_token }}
+          job-config: ${{ matrix.config.job-config }}
+
+      - name: Save check results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rhub-${{ matrix.config.os }}-check-results
+          path: ${{ inputs.working-directory }}/check
+          if-no-files-found: ignore

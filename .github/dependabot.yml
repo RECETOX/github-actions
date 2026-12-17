@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Major-tag updates for the actions used in this repo's workflows.
+  # versions/tool-versions.txt (uv/ruff/mypy/... pins) is bumped deliberately
+  # by a human PR - see README "Updating pins" (one PR updates the whole org).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [dependencies, ci]

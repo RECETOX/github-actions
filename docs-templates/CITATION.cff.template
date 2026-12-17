@@ -1,0 +1,21 @@
+# Copy to CITATION.cff and fill in every <...> placeholder. Keep it in sync
+# with the package authors and the CITATION section of the README.
+#
+# DOI: cite the concept DOI (the whole software line) rather than a single
+# version, so citations accumulate across releases. Add the DOI once a
+# release has been archived (e.g. on Zenodo); leave it out until it exists.
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "<Full project title>"
+abstract: "<One or two sentence description>"
+authors:
+  - family-names: "<Family name>"
+    given-names: "<Given name>"
+    orcid: "https://orcid.org/<0000-0000-0000-0000>"
+version: "<x.y.z>"
+date-released: "<YYYY-MM-DD>"
+repository-code: "https://github.com/RECETOX/<repo>"
+license: MIT
+# doi: "10.5281/zenodo.<identifier>"
+# keywords:
+#   - <keyword>

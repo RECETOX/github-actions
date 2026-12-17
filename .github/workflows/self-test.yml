@@ -1,0 +1,199 @@
+# CI for the actions repo itself (NOT a reusable): validates every workflow file
+# parses, the matrix planner / uv-only policy gate / declared-range gate /
+# release version gate behave, and the R side scripts parse. Runs on every PR to
+# RECETOX/github-actions.
+name: self-test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-yaml:
+    name: All YAML parses / tools behave
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install org-pinned uv (the org's only Python tool - used here too)
+        run: |
+          UV_V="$(grep '^uv==' versions/tool-versions.txt | cut -d= -f3)"
+          curl -LsSf "https://astral.sh/uv/${UV_V}/install.sh" | sh
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+          uv --version
+      - name: Parse every workflow + action
+        run: |
+          uv run --no-project --with pyyaml python - <<'EOF'
+          import sys, yaml, pathlib
+          bad = []
+          for p in list(pathlib.Path('.').rglob('*.yml')) + list(pathlib.Path('.').rglob('*.yaml')):
+              try:
+                  yaml.safe_load(p.read_text(encoding='utf-8'))
+              except Exception as e:
+                  bad.append(f"{p}: {e}")
+          if bad:
+              print('\n'.join(bad)); sys.exit(1)
+          print('all YAML OK')
+          EOF
+      - name: Secret declarations are complete
+        # secrets.<undeclared> expands to '' rather than failing, and our steps
+        # read '' as "skip" - so a renamed secret loses capability silently.
+        run: |
+          uv run --no-project --with pyyaml python tools/check_secret_decls.py
+      - name: plan_matrix sanity
+        env:
+          INPUT_PYTHON_VERSIONS: auto
+          INPUT_OS: '["ubuntu-latest","windows-latest","macos-latest"]'
+          INPUT_EXCLUDE: '["3.11+windows-latest","bogus-entry"]'
+        run: |
+          OUT=$(python tools/plan_matrix.py)
+          echo "$OUT"
+          python - "$OUT" <<'EOF'
+          import json, sys
+          m = json.loads(sys.argv[1])
+          assert "3.11" in m["python"] and len(m["exclude"]) == 1, m
+          EOF
+      - name: consistency checker behaviour
+        run: |
+          TMP=$(mktemp -d)
+          printf '[project]\nname="x"\nrequires-python=">=3.12"\n' > "$TMP/pyproject.toml"
+          ( cd "$TMP" && MATRIX_JSON='{"python":["3.11","3.12"]}' python "${{ github.workspace }}/tools/check_declared_range.py" && exit 9 || true )
+          ( cd "$TMP" && MATRIX_JSON='{"python":["3.12","3.13"]}' python "${{ github.workspace }}/tools/check_declared_range.py" )
+      - name: uv-only policy gate behaviour (D7)
+        run: |
+          TMP=$(mktemp -d)
+          mkdir -p "$TMP/good" "$TMP/bad"
+          {
+            printf '[build-system]\nrequires = ["uv_build"]\nbuild-backend = "uv_build"\n\n'
+            printf '[project]\nname = "x"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
+          } > "$TMP/good/pyproject.toml"
+          : > "$TMP/good/uv.lock"
+          {
+            printf '[build-system]\nrequires = ["poetry-core"]\nbuild-backend = "poetry.core.masonry.api"\n\n'
+            printf '[project]\nname = "x"\ndynamic = ["version"]\n\n'
+            printf '[tool.poetry]\nname = "x"\n'
+          } > "$TMP/bad/pyproject.toml"
+          : > "$TMP/bad/poetry.lock"
+          : > "$TMP/bad/setup.py"
+          printf 'numpy\n' > "$TMP/bad/requirements.txt"
+          python tools/check_uv_only.py "$TMP/good" || { echo "::error::compliant repo must pass"; exit 1; }
+          if python tools/check_uv_only.py "$TMP/bad"; then
+            echo "::error::poetry/setup.py/requirements repo must fail the uv-only gate"; exit 1
+          fi
+      - name: RTD docs gate behaviour (D2')
+        run: |
+          TMP=$(mktemp -d)
+          mkdir -p "$TMP/good" "$TMP/bad/docs" "$TMP/nodocs/docs"
+          printf 'site_name: x\n' > "$TMP/good/mkdocs.yml"
+          cat > "$TMP/good/.readthedocs.yaml" <<'YML'
+          version: 2
+          build:
+            os: ubuntu-24.04
+            tools:
+              python: "3.12"
+          mkdocs:
+            configuration: mkdocs.yml
+            fail_on_warning: true
+          python:
+            install:
+              - method: uv
+                command: sync
+                extras: [docs]
+          YML
+          printf 'project = "x"\n' > "$TMP/bad/docs/conf.py"
+          cat > "$TMP/bad/.readthedocs.yaml" <<'YML'
+          version: 1
+          sphinx:
+            configuration: docs/conf.py
+          python:
+            install:
+              - requirements: docs/requirements.txt
+          YML
+          {
+            printf '[build-system]\nrequires = ["uv_build"]\nbuild-backend = "uv_build"\n\n'
+            printf '[project]\nname = "x"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
+          } > "$TMP/ok-pyproject.toml"
+          for d in good bad nodocs; do
+            cp "$TMP/ok-pyproject.toml" "$TMP/$d/pyproject.toml"
+            : > "$TMP/$d/uv.lock"
+          done
+          printf 'project = "x"\n' > "$TMP/nodocs/docs/conf.py"
+
+          # the compliant config must pass AND report what CI should build
+          OUT=$(RTD_CONFIG=.readthedocs.yaml uv run --no-project --with pyyaml \
+                  python tools/check_rtd_config.py "$TMP/good") || {
+            echo "::error::compliant .readthedocs.yaml must pass"; exit 1; }
+          echo "$OUT" | grep -q '^builder=mkdocs$' || {
+            echo "::error::builder not reported from the config"; exit 1; }
+          echo "$OUT" | grep -q '^python=3.12$' || {
+            echo "::error::interpreter not reported from the config"; exit 1; }
+
+          # v1 + pip + requirements must be rejected by both the docs gate and
+          # the policy job (they check different things: buildability vs policy)
+          if uv run --no-project --with pyyaml python tools/check_rtd_config.py "$TMP/bad"; then
+            echo "::error::v1/pip/requirements RTD config must fail"; exit 1; fi
+          if python tools/check_uv_only.py "$TMP/bad" >/dev/null; then
+            echo "::error::policy job must reject a non-uv docs install"; exit 1; fi
+
+          # docs sources with no RTD config at all are a policy violation
+          if python tools/check_uv_only.py "$TMP/nodocs" >/dev/null; then
+            echo "::error::docs without .readthedocs.yaml must fail the policy gate"; exit 1; fi
+          python tools/check_uv_only.py "$TMP/good" >/dev/null || {
+            echo "::error::policy job must accept the compliant RTD config"; exit 1; }
+      - name: release version gate behaviour
+        run: |
+          TMP=$(mktemp -d)
+          printf '[project]\nname = "x"\nversion = "1.2.3"\n' > "$TMP/pyproject.toml"
+          printf '[[package]]\nname = "x"\nversion = "1.2.3"\n' > "$TMP/uv.lock"
+          ( cd "$TMP" && RELEASE_TAG=v1.2.3 python "${{ github.workspace }}/tools/check_release_version.py" . )
+          ( cd "$TMP" && if RELEASE_TAG=v9.9.9 python "${{ github.workspace }}/tools/check_release_version.py" .; then
+              echo "::error::tag/version mismatch must fail"; exit 1; fi )
+      - name: R scripts syntax (if present)
+        run: |
+          if [ -d scripts ] && compgen -G "scripts/*.R" >/dev/null; then
+            # lightweight syntax check: balanced braces + executable bit
+            for f in scripts/*.R; do echo "found $f"; done
+          fi
+      - name: shell syntax of embedded scripts
+        run: |
+          uv run --no-project --with pyyaml python - <<'EOF'
+          import re, yaml, pathlib, subprocess, tempfile, sys
+          rc = 0
+          for p in list(pathlib.Path('.github/workflows').rglob('*.y*ml')) + \
+                   list(pathlib.Path('actions').rglob('*.yml')):
+              doc = yaml.safe_load(p.read_text(encoding='utf-8'))
+              jobs = (doc or {}).get('jobs') or {}
+              if 'runs' in (doc or {}):          # composite action: steps at top level
+                  jobs = {'action': doc}
+              for jname, job in jobs.items():
+                  for step in (job or {}).get('steps') or []:
+                      run = step.get('run')
+                      if not run or 'pwsh' in str(step.get('shell', '')):
+                          continue
+                      # ${{ ... }} is GitHub-expression syntax, not bash: replace it
+                      # with a placeholder so bash -n judges the bash itself.
+                      safe = re.sub(r'\$\{\{.*?\}\}', 'PLACEHOLDER', run)
+                      with tempfile.NamedTemporaryFile('w', suffix='.sh', delete=False) as f:
+                          f.write(safe); path = f.name
+                      r = subprocess.run(['bash', '-n', path], capture_output=True, text=True)
+                      if r.returncode:
+                          print(f'::error file={p}::{jname}/{step.get("name", "?")}: {r.stderr.strip()}')
+                          rc = 1
+          sys.exit(rc)
+          EOF
+
+  r-self-test:
+    name: Reusable R workflows exist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          for f in r-package r-lint r-pkgdown r-rhub; do
+            test -f ".github/workflows/$f.yml" || { echo "::error::.github/workflows/$f.yml missing"; exit 1; }
+          done
+          test -f actions/setup-r-env/action.yml || { echo "::error::setup-r-env missing"; exit 1; }

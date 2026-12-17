@@ -1,0 +1,29 @@
+# Central pin file for WORKFLOW TOOLING (not package runtime deps).
+# Policy D7: uv is the ONLY supported Python tool for dependencies,
+# environments, lockfiles, builds, publishing and version bumping. Poetry,
+# pip-only installs, setup.py and conda dev-environments are rejected by
+# tools/check_uv_only.py.
+#
+# Two ways these pins are used:
+#  * INJECTED by the reusable workflows into the project env without touching
+#    uv.lock: `uv run --with <tool>==<pin>` / `uvx` (ruff, mypy, pytest, twine,
+#    cffconvert). Repos do not declare these.
+#  * REFERENCE for tooling that a repo must declare itself, because Read the
+#    Docs installs it from the repo's own [docs] extra and cannot see this file
+#    (sphinx, mkdocs, ...). docs.yml builds with the repo's resolved version and
+#    only WARNS when its major differs from the pin here.
+# Dependabot bumps happen ONLY in RECETOX/github-actions -> one PR updates the
+# whole org (injected pins immediately, reference pins via migration PRs).
+uv==0.13.14
+twine==7.0.0
+ruff==0.17.7
+mypy==2.4.1
+pytest==9.2.0
+pytest-cov==7.1.0
+coverage[toml]==7.18.0
+sphinx==9.1.1
+sphinx-rtd-theme==3.1.0
+mkdocs==1.6.1
+mkdocs-material==9.8.2
+mkdocstrings-python==2.0.11
+cffconvert==2.0.0

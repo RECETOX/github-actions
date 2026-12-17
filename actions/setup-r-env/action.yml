@@ -1,0 +1,108 @@
+# ---------------------------------------------------------------------------
+# RECETOX composite action: set up an R CI environment in one place.
+#
+# Wraps r-lib/actions' pandoc + R + dependency setup (majors pinned at v2,
+# see versions/r-versions.json) so that every RECETOX reusable workflow
+# (r-package.yml, r-lint.yml, r-pkgdown.yml) installs dependencies the exact
+# same way ("deps in one place"). Package repositories may also use it
+# directly:
+#
+#   steps:
+#     - uses: actions/checkout@v5
+#     - uses: RECETOX/github-actions/actions/setup-r-env@v1
+#       with:
+#         extra-packages: any::rcmdcheck
+#         needs: check
+#
+# Notes:
+#   * setup-r@v2 installs Rtools automatically on Windows runners.
+#   * Package caching keeps r-lib/actions' defaults (cache: true).
+# ---------------------------------------------------------------------------
+name: Setup R environment
+description: >-
+  Install pandoc and R via r-lib/actions and the calling R package's
+  dependencies via setup-r-dependencies, as one reusable step.
+author: RECETOX
+
+branding:
+  icon: box
+  color: blue
+
+inputs:
+  r-version:
+    description: >-
+      R version passed to r-lib/actions/setup-r ('release', 'devel',
+      'oldrel-1', or an exact version such as '4.3.3').
+    required: false
+    default: release
+  extra-packages:
+    description: >-
+      Extra packages for setup-r-dependencies' `extra-packages` input, e.g.
+      'any::rcmdcheck' or 'any::pkgdown, local:.'.
+    required: false
+    default: ''
+  needs:
+    description: >-
+      Comma-separated list passed to setup-r-dependencies' `needs` input
+      (extra Config/Needs sections and dependency profiles to install).
+    required: false
+    default: all
+  working-directory:
+    description: Path to the R package root, relative to the repository root.
+    required: false
+    default: '.'
+  extra-repositories:
+    description: >-
+      Comma-separated extra CRAN-like repository URLs. setup-r-dependencies
+      v2 has no repository input anymore, so the URLs are injected through an
+      R_PROFILE_USER profile that APPENDS them to the default (Posit Public
+      Package Manager) repositories instead of replacing them.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Set up pandoc
+      uses: r-lib/actions/setup-pandoc@v2
+
+    - name: Set up R
+      uses: r-lib/actions/setup-r@v2
+      with:
+        r-version: ${{ inputs.r-version }}
+        use-public-rspm: true
+
+    - name: Configure extra package repositories
+      if: ${{ inputs.extra-repositories != '' }}
+      shell: Rscript {0}
+      env:
+        RECETOX_EXTRA_REPOS: ${{ inputs.extra-repositories }}
+      run: |
+        urls <- trimws(unlist(strsplit(Sys.getenv("RECETOX_EXTRA_REPOS"), "[,\n]")))
+        urls <- urls[nzchar(urls)]
+        if (length(urls) == 0L) {
+          stop("extra-repositories is set but contains no URLs")
+        }
+        profile <- file.path(Sys.getenv("RUNNER_TEMP"), "recetox-repos.Rprofile")
+        writeLines(
+          c(
+            "# Written by RECETOX/github-actions actions/setup-r-env",
+            sprintf(
+              "options(repos = c(getOption(\"repos\"), %s))",
+              paste(sprintf("\"%s\"", urls), collapse = ", ")
+            )
+          ),
+          profile
+        )
+        message("Extra repositories written to: ", profile)
+        cat(
+          "R_PROFILE_USER=", profile, "\n",
+          sep = "", file = Sys.getenv("GITHUB_ENV"), append = TRUE
+        )
+
+    - name: Install package dependencies
+      uses: r-lib/actions/setup-r-dependencies@v2
+      with:
+        extra-packages: ${{ inputs.extra-packages }}
+        needs: ${{ inputs.needs }}
+        working-directory: ${{ inputs.working-directory }}

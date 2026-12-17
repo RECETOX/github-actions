@@ -1,0 +1,5 @@
+{
+  "r_versions": ["release"],
+  "optional_oldrel": ["devel"],
+  "note": "r-lib/actions majors are pinned in workflow comments; refresh quarterly"
+}

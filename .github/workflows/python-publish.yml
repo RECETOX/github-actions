@@ -1,0 +1,133 @@
+# RECETOX org reusable workflow: build sdist/wheel with uv and publish to PyPI
+# via OIDC TRUSTED PUBLISHING (no API token, no twine upload).
+#
+# Versioning (D7): the single scheme is a static [project] version bumped with
+# `uv version --bump <level>` and committed with uv.lock. The first job proves
+# tag == pyproject == uv.lock before anything is built, so a published artifact
+# can never claim a version it does not carry.
+#
+# Release procedure in a package repo:
+#   uv version --bump minor && uv lock
+#   git commit -am "release: v0.6.0" && git tag v0.6.0 && git push --follow-tags
+#   gh release create v0.6.0 --generate-notes     # triggers this workflow
+#
+# ONE-TIME SETUP per project (owner task - reminder is printed in every run):
+#   PyPI > project > Settings > "Publishing" > Add trusted publisher
+#   (GitHub org RECETOX, repository <name>, workflow ci.yml, environment pypi)
+#
+# Usage:
+#   publish:
+#     needs: ci
+#     if: github.event_name == 'release' && github.event.action == 'published'
+#     uses: RECETOX/github-actions/.github/workflows/python-publish.yml@v1
+#     permissions:
+#       contents: read
+#       id-token: write        # OIDC - required at the caller job
+#   (the pypi/test-pypi job environment is selected inside this reusable via
+#    the test_pypi input - callers cannot set `environment` on a workflow_call)
+name: python-publish (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      test_pypi:
+        description: Publish to TestPyPI instead of PyPI
+        type: boolean
+        required: false
+        default: false
+      python_version:
+        description: Interpreter used for the isolated build
+        type: string
+        required: false
+        default: "3.12"
+      working-directory:
+        description: Package root relative to the repository root
+        type: string
+        required: false
+        default: "."
+
+permissions:
+  contents: read
+
+jobs:
+  version-gate:
+    name: Tag == uv version
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: RECETOX/github-actions
+          ref: main
+          path: .recetox-actions
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check tag / pyproject / uv.lock agreement
+        working-directory: ${{ inputs.working-directory }}
+        run: python "${{ github.workspace }}/.recetox-actions/tools/check_release_version.py" .
+
+  build:
+    name: Build sdist + wheel (uv build)
+    needs: version-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python_version }}
+      - uses: RECETOX/github-actions/actions/setup-uv@v1
+        with:
+          lockfile: ${{ inputs.working-directory }}/uv.lock
+      - name: Build
+        working-directory: ${{ inputs.working-directory }}
+        run: uv build # backend comes from [build-system]; no setup.py involved
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: ${{ inputs.working-directory }}/dist/
+
+  check:
+    name: twine check
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: RECETOX/github-actions/actions/setup-uv@v1
+        with:
+          lockfile: ""
+      - name: Metadata sanity
+        run: |
+          TWINE_V="$(grep '^twine==' '${{ runner.temp }}/recetox-tool-constraints.txt' | cut -d= -f3)"
+          uvx "twine==${TWINE_V}" check dist/*
+
+  publish:
+    name: Publish (${{ inputs.test_pypi && 'TestPyPI' || 'PyPI' }})
+    needs: check
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.test_pypi && 'test-pypi' || 'pypi' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: RECETOX/github-actions/actions/setup-uv@v1
+        with:
+          lockfile: ""
+      - name: Reminder - trusted publisher must be configured
+        run: |
+          echo "::notice title=Trusted publishing (uv --trusted-publishing)::If this fails with 403," \
+               "configure PyPI > ${GITHUB_REPOSITORY#*/} > Publishing > trusted publisher for" \
+               "workflow ci.yml and environment ${{ inputs.test_pypi && 'test-pypi' || 'pypi' }}."
+      - name: Publish with uv (OIDC, no token stored anywhere)
+        run: |
+          ARGS=(--trusted-publishing always)
+          if [ "${{ inputs.test_pypi }}" = "true" ]; then
+            ARGS+=(--publish-url https://test.pypi.org/legacy/)
+          fi
+          uv publish "${ARGS[@]}" dist/*

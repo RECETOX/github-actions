@@ -1,0 +1,13 @@
+# Copy to .github/CODEOWNERS and replace the team/user below. GitHub then
+# requests these owners' review on every matching path. Keep at least one
+# team that can always approve; avoid personal-only owners.
+#
+# Order matters: the LAST matching pattern wins, so put general rules first
+# and specific overrides after them.
+
+# Everything defaults to the package maintainers.
+*                       @RECETOX/<maintainers-team>
+
+# Sensitive or cross-cutting areas can have stricter owners.
+/.github/               @RECETOX/<ci-team>
+/docs/                  @RECETOX/<docs-team>

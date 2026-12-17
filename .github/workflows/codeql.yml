@@ -1,0 +1,51 @@
+# RECETOX org reusable workflow: CodeQL analysis.
+#
+# PREFERRED: enable org-level "code scanning default setup" (org Settings > Code
+# security) so Python/JS repos need NO workflow file at all. Use this reusable
+# when a repo needs custom languages/schedules or default setup is unavailable.
+# (D1: SonarCloud dropped - CodeQL + ruff/mypy are the static-analysis layer.)
+#
+# Usage:
+#   security:
+#     uses: RECETOX/github-actions/.github/workflows/codeql.yml@v1
+#     with:
+#       language: python
+#     permissions:
+#       security-events: write
+name: codeql (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      language:
+        description: CodeQL language (python | javascript-typescript | java | csharp)
+        type: string
+        required: false
+        default: python
+      build_mode:
+        description: autobuild | none
+        type: string
+        required: false
+        default: none
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ inputs.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJson(format('["{0}"]', inputs.language)) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+      - if: inputs.build_mode == 'autobuild' && matrix.language != 'python'
+        uses: github/codeql-action/autobuild@v3
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}

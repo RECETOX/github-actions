@@ -1,0 +1,35 @@
+# Monthly refresh of the org default Python matrix from endoflife.date.
+# Opens a PR when a CPython version gains/loses support; merging it updates
+# EVERY package repo at once (they use python_versions: auto).
+name: matrix-refresh
+on:
+  schedule:
+    - cron: "17 5 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - id: run
+        run: |
+          python tools/refresh_python_versions.py
+          echo "changed=$(git status --porcelain versions/python-versions.json | wc -l)" >> "$GITHUB_OUTPUT"
+      - uses: peter-evans/create-pull-request@v7
+        if: steps.run.outputs.changed != '0'
+        with:
+          branch: matrix-refresh
+          title: "versions: refresh supported Python matrix"
+          body: >
+            Automatic monthly refresh from endoflife.date.
+            Merging changes the default CI matrix for all org packages
+            using python_versions: auto. Verify no package declares support
+            for a dropped version (consistency gate will fail loudly otherwise).

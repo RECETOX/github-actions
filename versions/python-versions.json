@@ -1,0 +1,6 @@
+{
+  "updated": "2026-12-11",
+  "source": "https://endoflife.date/api/python.json",
+  "supported": ["3.11", "3.12", "3.13", "3.14"],
+  "note": "All CPython minors with active security support. Refreshed by the monthly matrix-refresh workflow; bump via PR only."
+}

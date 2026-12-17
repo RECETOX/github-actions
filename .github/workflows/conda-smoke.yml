@@ -1,0 +1,71 @@
+# RECETOX org reusable workflow: conda CHANNEL smoke test.
+#
+# This is NOT a development environment (uv-only policy D7 forbids conda envs
+# for Python development/CI). It exists because several packages are *published*
+# on bioconda/conda-forge and their READMEs tell users to install from there -
+# so CI verifies that published artifact installs and imports (aoptk,
+# MSMetaEnhancer, RIAssigner, R packages on bioconda). Only the channel package
+# is installed here; the source tree is never built with conda.
+#
+# Usage:
+#   conda-smoke:
+#     uses: RECETOX/github-actions/.github/workflows/conda-smoke.yml@v1
+#     with:
+#       package: aoptk
+#       module: aoptk
+#       channel: bioconda
+name: conda-smoke (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: Package name on the conda channel
+        type: string
+        required: true
+      module:
+        description: Import name to smoke-test (empty = skip import, run smoke_cmd instead)
+        type: string
+        required: false
+        default: ""
+      channel:
+        description: Primary channel (conda-forge is always added)
+        type: string
+        required: false
+        default: bioconda
+      python_version:
+        type: string
+        required: false
+        default: "3.12"
+      smoke_cmd:
+        description: Extra command run inside the env after import (e.g. `pkg --help`)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Install ${{ inputs.package }} from ${{ inputs.channel }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: smoke
+          create-args: >-
+            python=${{ inputs.python_version }}
+      - name: Install from channel
+        run: |
+          micromamba install -y -n smoke -c "${{ inputs.channel }}" -c conda-forge "${{ inputs.package }}"
+          micromamba run -n smoke conda list "${{ inputs.package }}"
+      - name: Import smoke test
+        if: inputs.module != ''
+        run: micromamba run -n smoke python -c "import ${{ inputs.module }}; print(getattr(${{ inputs.module }}, '__version__', 'unknown version'))"
+      - name: Extra smoke command
+        if: inputs.smoke_cmd != ''
+        run: micromamba run -n smoke ${{ inputs.smoke_cmd }}

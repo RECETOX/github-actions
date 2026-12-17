@@ -1,0 +1,82 @@
+# RECETOX org reusable workflow: housekeeping (replaces the per-repo copies of
+# project_automation.yml, cffconvert.yml, markdown-link-check.yml - previously
+# duplicated 14/5/4 times across the org).
+#
+# Usage:
+#   housekeeping:
+#     uses: RECETOX/github-actions/.github/workflows/housekeeping.yml@v1
+#     secrets:
+#       project_token: ${{ secrets.PROJECT_AUTOMATION_TOKEN }}  # optional
+name: housekeeping (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      cff:
+        description: Validate CITATION.cff
+        type: boolean
+        required: false
+        default: true
+      link_check:
+        description: Check markdown links (weekly)
+        type: boolean
+        required: false
+        default: true
+    secrets:
+      project_token:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  cffconvert:
+    name: CITATION.cff
+    if: inputs.cff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: RECETOX/github-actions/actions/setup-uv@v1
+        with:
+          lockfile: ""
+      - name: Validate (org-pinned cffconvert)
+        run: |
+          CFF_V="$(grep '^cffconvert==' '${{ runner.temp }}/recetox-tool-constraints.txt' | cut -d= -f3)"
+          uvx "cffconvert==${CFF_V}" --validate
+
+  link-check:
+    name: Markdown links
+    if: inputs.link_check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: gaurav-nelson/github-action-markdown-link-check@v1
+        with:
+          config-file: ""
+          use-quiet-mode: yes
+
+  project-automation:
+    name: Add issues/PRs to project board
+    runs-on: ubuntu-latest
+    if: github.event_name == 'issues' || github.event_name == 'pull_request'
+    env:
+      GH_TOKEN: ${{ secrets.project_token }}
+      PROJECT_NUMBER: ${{ vars.RECETOX_PROJECT_NUMBER }}
+    steps:
+      - name: Link item to org project board
+        if: env.GH_TOKEN != ''
+        env:
+          ITEM_URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
+        run: |
+          set -euo pipefail
+          PROJECT_NUMBER="${PROJECT_NUMBER:-1}"
+          PROJECT_ID="$(gh api graphql -f query="query{organization(login: \"RECETOX\"){projectV2(number: ${PROJECT_NUMBER}){id}}}" -q '.data.organization.projectV2.id')"
+          ITEM_ID="$(gh api graphql -f query="query{url(\"${ITEM_URL}\"){... on PullRequest{id} ... on Issue{id}}}" -q '.data.node.id')"
+          gh api graphql \
+            -f projectId="${PROJECT_ID}" \
+            -f contentId="${ITEM_ID}" \
+            -f query='mutation($projectId: ID!, $contentId: ID!){addProjectV2ItemById(input:{projectId:$projectId, contentId:$contentId}){item{id}}}'
+          echo "added ${ITEM_URL} to project"
+      - name: Skipped (no project_token secret)
+        if: env.GH_TOKEN == ''
+        run: echo "::notice::project automation skipped - PROJECT_AUTOMATION_TOKEN not configured"

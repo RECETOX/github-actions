@@ -1,0 +1,133 @@
+# RECETOX org reusable workflow: build the docs exactly the way Read the Docs
+# will build them (policy D2').
+#
+# Read the Docs is the ONLY Python documentation host in this org. That makes the
+# publishing path secretless: RTD pulls from GitHub itself, the repo's
+# .readthedocs.yaml is the entire configuration (RTD ignores its dashboard
+# settings when that file exists), and nothing here needs a token, a Pages
+# environment or a deploy permission. This workflow does not publish - it fails
+# the PR when the RTD build would fail.
+#
+# The builder (sphinx or mkdocs), the interpreter and the docs dependencies all
+# come from the repository: .readthedocs.yaml + the [docs] extra resolved through
+# uv.lock. CI does not inject its own sphinx/mkdocs, because a different version
+# in CI than on RTD is exactly the drift this is meant to remove.
+#
+# Usage:
+#   docs:
+#     uses: RECETOX/github-actions/.github/workflows/docs.yml@v1
+#     with:
+#       docs_extra: docs
+# (permissions default to contents: read - no deploy, so nothing else is needed)
+name: docs (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      rtd_config:
+        description: Path of the Read the Docs config, relative to the repo root
+        type: string
+        required: false
+        default: .readthedocs.yaml
+      docs_extra:
+        description: pyproject extra holding the docs tooling (installed with uv sync --extra)
+        type: string
+        required: false
+        default: docs
+      fail_on_warning:
+        description: Build strict (false only as a temporary, issue-linked escape hatch)
+        type: boolean
+        required: false
+        default: true
+      working-directory:
+        description: Package root relative to the repository root
+        type: string
+        required: false
+        default: "."
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Docs build (RTD parity)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: RECETOX/github-actions
+          ref: main
+          path: .recetox-actions
+      - uses: RECETOX/github-actions/actions/setup-uv@v1
+        with:
+          lockfile: ""   # the project env (with its own lock) comes next
+      - id: rtd
+        name: Validate .readthedocs.yaml (and take the build parameters from it)
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          RTD_CONFIG: ${{ inputs.rtd_config }}
+          DOCS_EXTRA: ${{ inputs.docs_extra }}
+        run: |
+          set -euo pipefail
+          uv run --no-project --with pyyaml python \
+            "${{ github.workspace }}/.recetox-actions/tools/check_rtd_config.py" .
+      - uses: RECETOX/github-actions/actions/setup-python-env@v1
+        with:
+          python-version: ${{ steps.rtd.outputs.python }}
+          extras: ${{ format('[{0}]', inputs.docs_extra) }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: Build
+        id: build
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          set -euo pipefail
+          BUILDER='${{ steps.rtd.outputs.builder }}'
+          CONF='${{ steps.rtd.outputs.config }}'
+          STRICT=''
+          if [ '${{ inputs.fail_on_warning }}' = 'true' ]; then STRICT=1; fi
+          case "$BUILDER" in
+            sphinx)
+              DOCS_DIR="$(dirname "$CONF")"
+              OUT="$DOCS_DIR/_build/html"
+              mkdir -p "$DOCS_DIR/_build/doctrees"
+              if [ -n "$STRICT" ]; then FLAGS='-W --keep-going'; else FLAGS=''; fi
+              uv run --no-sync python -c 'import sphinx' 2>/dev/null \
+                || { echo "::error::sphinx is not installed - RTD will not have it either:" \
+                          " uv add --optional ${{ inputs.docs_extra }} sphinx"; exit 1; }
+              uv run --no-sync python -m sphinx -b html $FLAGS "$DOCS_DIR" "$OUT"
+              ;;
+            mkdocs)
+              OUT='site'
+              STRICT_FLAG=''
+              if [ -n "$STRICT" ]; then STRICT_FLAG='--strict'; fi
+              uv run --no-sync python -c 'import mkdocs' 2>/dev/null \
+                || { echo "::error::mkdocs is not installed - RTD will not have it either:" \
+                          " uv add --optional ${{ inputs.docs_extra }} mkdocs"; exit 1; }
+              uv run --no-sync mkdocs build -f "$CONF" $STRICT_FLAG
+              ;;
+            *)
+              echo "::error::unsupported builder '$BUILDER'"; exit 1 ;;
+          esac
+          echo "outdir=$OUT" >> "$GITHUB_OUTPUT"
+          echo "outdir_abs=$PWD/$OUT" >> "$GITHUB_OUTPUT"
+      - name: Report version drift against the org standard (advisory)
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          set -uo pipefail
+          BUILDER='${{ steps.rtd.outputs.builder }}'
+          PINS='${{ github.workspace }}/.recetox-actions/versions/tool-versions.txt'
+          WANT="$(grep "^${BUILDER}==" "$PINS" | cut -d= -f3)"
+          GOT="$(uv run --no-sync python -c "import importlib.metadata as m;print(m.version('${BUILDER}'))" 2>/dev/null || true)"
+          if [ -z "$GOT" ]; then exit 0; fi
+          if [ "${GOT%%.*}" != "${WANT%%.*}" ]; then
+            echo "::warning title=docs tooling drift::this repo builds docs with ${BUILDER} ${GOT}" \
+                 "while the org standard is ${WANT} - harmonise with" \
+                 "'uv add --optional ${{ inputs.docs_extra }} \"${BUILDER}==${WANT}\" && uv lock'"
+          else
+            echo "${BUILDER} ${GOT} (org standard ${WANT}) - same major, fine"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-html
+          path: ${{ steps.build.outputs.outdir_abs }}

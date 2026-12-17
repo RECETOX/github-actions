@@ -1,0 +1,102 @@
+# ---------------------------------------------------------------------------
+# RECETOX reusable workflow: R package linting with lintr.
+#
+# Lints the calling package with lintr and reports every lint as a GitHub
+# check annotation (warning/error level). By default linting NEVER fails the
+# build; set fail_on_lint: true to gate merges on it.
+#
+# Usage -- from a package repository's .github/workflows/lint.yml:
+#
+#   name: Lint
+#   on:
+#     push:
+#       branches: [main, development]
+#     pull_request:
+#   permissions:
+#     contents: read
+#   jobs:
+#     lint:
+#       uses: RECETOX/github-actions/.github/workflows/r-lint.yml@v1
+#       with:
+#         fail_on_lint: false
+#
+# Notes:
+#   * The annotation helper (scripts/lintr-annotations.R) is shared from this
+#     repository via a second checkout into .recetox-gh-actions (reusable
+#     workflows cannot execute files from their own repo without checking it
+#     out).
+#   * Pinned action majors: r-lib/actions v2, actions/checkout v5 -- see
+#     versions/r-versions.json, refresh quarterly.
+# ---------------------------------------------------------------------------
+name: R lint (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Path to the R package root, relative to the repository root.
+        required: false
+        type: string
+        default: '.'
+      fail_on_lint:
+        description: Fail the job when lintr reports at least one lint.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint (lintr)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the package
+        uses: actions/checkout@v5
+
+      - name: Set up R environment
+        # Shared composite action (deps in one place):
+        # actions/setup-r-env/action.yml in this repository.
+        uses: RECETOX/github-actions/actions/setup-r-env@v1
+        with:
+          r-version: release
+          extra-packages: any::lintr, any::jsonlite
+          needs: lint
+          working-directory: ${{ inputs.working-directory }}
+
+      - name: Check out RECETOX/github-actions (shared scripts)
+        uses: actions/checkout@v5
+        with:
+          repository: RECETOX/github-actions
+          path: .recetox-gh-actions
+          # Keep this ref in sync with the workflow tag callers use.
+          ref: v1
+
+      - name: Lint package
+        working-directory: ${{ inputs.working-directory }}
+        shell: bash
+        run: |
+          # Run lintr without failing here; dump the results as JSON for the
+          # annotation step (schema documented in scripts/lintr-annotations.R).
+          Rscript -e '
+            lints <- lintr::lint_package(dir = ".", error_on_lint = FALSE)
+            res <- data.frame(
+              filename = vapply(lints, function(l) l$filename, character(1)),
+              line_number = vapply(lints, function(l) as.integer(l$line_number), integer(1)),
+              column_number = vapply(lints, function(l) as.integer(l$column_number), integer(1)),
+              type = vapply(lints, function(l) l$type, character(1)),
+              linter = vapply(lints, function(l) toString(l$linter), character(1)),
+              message = vapply(lints, function(l) gsub("[\r\n]+", " ", l$message), character(1)),
+              stringsAsFactors = FALSE
+            )
+            jsonlite::write_json(res, "lintr_results.json", auto_unbox = TRUE, dataframe = "rows")
+            cat(sprintf("lintr: found %d lint(s).\n", nrow(res)))
+          '
+
+      - name: Annotate lints
+        env:
+          LINTR_RESULTS: ${{ inputs.working-directory }}/lintr_results.json
+          LINTR_PREFIX: ${{ inputs.working-directory }}
+          FAIL_ON_LINT: ${{ inputs.fail_on_lint }}
+        run: Rscript .recetox-gh-actions/scripts/lintr-annotations.R "$LINTR_RESULTS"

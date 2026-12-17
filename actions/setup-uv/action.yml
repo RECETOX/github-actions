@@ -1,0 +1,63 @@
+name: RECETOX setup uv
+description: >
+  Installs the org-pinned uv from RECETOX/github-actions versions/tool-versions.txt
+  and wires the uv download cache. uv is the single supported Python tool in the
+  org (policy D7): dependencies, environments, lockfiles, builds, publishing and
+  version bumps. Use this wherever uv is needed but no project environment is
+  created (e.g. the publish job); use setup-python-env inside a project.
+author: RECETOX
+
+inputs:
+  lockfile:
+    description: >
+      Lockfile used as the cache key, relative to the workspace
+      ('' disables caching).
+    default: uv.lock
+
+outputs:
+  uv-version:
+    description: The uv version that was installed
+    value: ${{ steps.install.outputs.version }}
+  constraints:
+    description: Path of the exported central tool-constraints file
+    value: ${{ steps.pins.outputs.constraints }}
+
+runs:
+  using: composite
+  steps:
+    - name: Locate central pins
+      id: pins
+      shell: bash
+      run: |
+        set -euo pipefail
+        PINS='${{ github.action_path }}/../../versions/tool-versions.txt'
+        if [ ! -f "$PINS" ]; then
+          echo "::error::cannot find versions/tool-versions.txt relative to the action ($PINS)"; exit 1
+        fi
+        DEST="${RUNNER_TEMP}/recetox-tool-constraints.txt"
+        cp "$PINS" "$DEST"
+        echo "constraints=${DEST}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache uv downloads
+      if: inputs.lockfile != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/uv-cache
+        key: uv-${{ runner.os }}-${{ hashFiles(inputs.lockfile) }}
+        restore-keys: |
+          uv-${{ runner.os }}-
+
+    - name: Install pinned uv
+      id: install
+      shell: bash
+      env:
+        UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+      run: |
+        set -euo pipefail
+        UV_V="$(grep '^uv==' '${{ steps.pins.outputs.constraints }}' | cut -d= -f3)"
+        if [ -z "$UV_V" ]; then echo "::error::no uv== pin in tool-versions.txt"; exit 1; fi
+        curl -LsSf "https://astral-sh/uv/${UV_V}/install.sh" | sh
+        echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+        echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "$GITHUB_ENV"
+        uv --version
+        echo "version=${UV_V}" >> "$GITHUB_OUTPUT"

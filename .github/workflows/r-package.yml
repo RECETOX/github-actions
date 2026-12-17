@@ -1,0 +1,165 @@
+# ---------------------------------------------------------------------------
+# RECETOX reusable workflow: R package build & check ("gold standard").
+#
+# Parameterised version of RECETOX/mzmlr's r.yml (r-lib/actions v2) plus
+# covr/Codecov coverage in the spirit of mzmlr's r-conda setup.
+#
+# Usage -- from a package repository's .github/workflows/r.yml:
+#
+#   name: R build & check
+#   on:
+#     push:
+#       branches: [main, development]
+#     pull_request:
+#   permissions:
+#     contents: read
+#   jobs:
+#     pkg:
+#       uses: RECETOX/github-actions/.github/workflows/r-package.yml@v1
+#       with:
+#         covr: true
+#         check_flags: 'c("--no-manual", "--as-cran")'
+#       secrets:
+#         codecov_token: ${{ secrets.CODECOV_TOKEN }}
+#
+# Notes:
+#   * Action majors are pinned on purpose (r-lib/actions v2, actions/* v4/v5);
+#     see versions/r-versions.json -- refresh quarterly.
+#   * Dependencies are installed via the shared composite action
+#     actions/setup-r-env (deps in one place).
+#   * Coverage goes to Codecov only (no SonarCloud); tokenless upload works
+#     for public repos, pass codecov_token for private ones.
+# ---------------------------------------------------------------------------
+name: R package check (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: JSON array of GitHub runner OSes to check on.
+        required: false
+        type: string
+        default: '["ubuntu-latest", "windows-latest", "macos-latest"]'
+      r_versions:
+        description: >-
+          JSON array of R versions, passed to r-lib/actions/setup-r's
+          r-version input ('release', 'devel', 'oldrel-1', '4.3.3', ...).
+        required: false
+        type: string
+        default: '["release"]'
+      covr:
+        description: Run test coverage with covr and upload it to Codecov.
+        required: false
+        type: boolean
+        default: true
+      check_flags:
+        description: >-
+          R expression for rcmdcheck's `args` parameter, passed to the `args`
+          input of r-lib/actions/check-r-package.
+        required: false
+        type: string
+        default: 'c("--no-manual", "--as-cran")'
+      extra_repos:
+        description: >-
+          Comma-separated extra CRAN-like repository URLs. They are added on
+          top of the default (Posit Public Package Manager) repositories.
+        required: false
+        type: string
+        default: ''
+      working-directory:
+        description: Path to the R package root, relative to the repository root.
+        required: false
+        type: string
+        default: '.'
+    secrets:
+      codecov_token:
+        description: >-
+          Codecov upload token. Optional: tokenless uploads work for public
+          repositories.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: Build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.render.outputs.matrix }}
+    steps:
+      - name: Render os x r_versions matrix
+        id: render
+        env:
+          OS_JSON: ${{ inputs.os }}
+          R_VERSIONS_JSON: ${{ inputs.r_versions }}
+        run: |
+          set -euo pipefail
+          # jq validates the two JSON inputs (the job fails with jq's error
+          # message when they are malformed) and renders the cross-product
+          # matrix object consumed via fromJSON() below.
+          matrix=$(jq -cn --argjson os "$OS_JSON" --argjson r "$R_VERSIONS_JSON" \
+            '{os: $os, r_version: $r}')
+          {
+            echo 'matrix<<RECETOX_MATRIX_EOF'
+            echo "$matrix"
+            echo 'RECETOX_MATRIX_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+  check:
+    name: check (${{ matrix.os }}, r-${{ matrix.r_version }})
+    needs: setup
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - name: Check out the package
+        uses: actions/checkout@v5
+
+      - name: Set up R environment
+        # Shared composite action: pandoc + setup-r (incl. Rtools on Windows)
+        # + setup-r-dependencies. See actions/setup-r-env/action.yml.
+        uses: RECETOX/github-actions/actions/setup-r-env@v1
+        with:
+          r-version: ${{ matrix.r_version }}
+          extra-packages: any::rcmdcheck
+          needs: check
+          working-directory: ${{ inputs.working-directory }}
+          extra-repositories: ${{ inputs.extra_repos }}
+
+      - name: Check package
+        uses: r-lib/actions/check-r-package@v2
+        with:
+          args: ${{ inputs.check_flags }}
+          working-directory: ${{ inputs.working-directory }}
+          upload-snapshots: true
+          # 'upload-results' is the current name of the former
+          # 'upload-artifacts' input; 'always' uploads even on success.
+          upload-results: always
+
+  covr:
+    name: Coverage
+    if: ${{ inputs.covr }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the package
+        uses: actions/checkout@v5
+
+      - name: Set up R environment
+        uses: RECETOX/github-actions/actions/setup-r-env@v1
+        with:
+          r-version: release
+          extra-packages: any::covr
+          needs: covr
+          working-directory: ${{ inputs.working-directory }}
+          extra-repositories: ${{ inputs.extra_repos }}
+
+      - name: Upload coverage to Codecov
+        working-directory: ${{ inputs.working-directory }}
+        shell: bash
+        env:
+          # Empty when the caller passes no secret -> covr falls back to a
+          # tokenless Codecov upload (fine for public repositories).
+          CODECOV_TOKEN: ${{ secrets.codecov_token }}
+        run: Rscript -e 'covr::codecov(quiet = FALSE)'
