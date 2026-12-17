@@ -25,18 +25,36 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Locate central pins
+    - name: Resolve central pins
       id: pins
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ACTION_REF: ${{ github.action_ref }}
       run: |
         set -euo pipefail
-        PINS='${{ github.action_path }}/../../versions/tool-versions.txt'
-        if [ ! -f "$PINS" ]; then
-          echo "::error::cannot find versions/tool-versions.txt relative to the action ($PINS)"; exit 1
-        fi
         DEST="${RUNNER_TEMP}/recetox-tool-constraints.txt"
-        cp "$PINS" "$DEST"
+        LOCAL="${GITHUB_ACTION_PATH}/../../versions/tool-versions.txt"
+        if [ -f "$LOCAL" ]; then
+          # same-repo use (`uses: ./actions/setup-uv`)
+          cp "$LOCAL" "$DEST"
+          SRC="workspace"
+        else
+          # Cross-repo use (`uses: RECETOX/github-actions/actions/setup-uv@v1`)
+          # materialises ONLY the action's own directory on the runner, so the pin
+          # file is not on disk next to it. Fetch it from the very ref the caller
+          # pinned: tool upgrades then move with the workflow version a repo opted
+          # into, which is what `@v1`-not-`@main` is for.
+          [ -n "$ACTION_REF" ] || { echo "::error::neither a local pin file nor an action ref"; exit 1; }
+          gh api "repos/RECETOX/github-actions/contents/versions/tool-versions.txt?ref=${ACTION_REF}" \
+            --jq .content | base64 -d > "$DEST"
+          SRC="RECETOX/github-actions@${ACTION_REF}"
+        fi
+        [ -s "$DEST" ] || { echo "::error::empty tool-versions.txt from ${SRC}"; exit 1; }
+        grep -q '^uv==' "$DEST" || { echo "::error::pin file from ${SRC} has no uv== line"; exit 1; }
+        echo "source=${SRC}" >> "$GITHUB_OUTPUT"
         echo "constraints=${DEST}" >> "$GITHUB_OUTPUT"
+        echo "tool pins: ${SRC}"
 
     - name: Cache uv downloads
       if: inputs.lockfile != ''

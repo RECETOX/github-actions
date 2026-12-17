@@ -59,7 +59,8 @@ jobs:
           repository: RECETOX/github-actions
           ref: main
           path: .recetox-actions
-      - uses: RECETOX/github-actions/actions/setup-uv@v1
+      - id: uv
+        uses: RECETOX/github-actions/actions/setup-uv@v1
         with:
           lockfile: ""   # the project env (with its own lock) comes next
       - id: rtd
@@ -116,7 +117,11 @@ jobs:
         run: |
           set -uo pipefail
           BUILDER='${{ steps.rtd.outputs.builder }}'
-          PINS='${{ github.workspace }}/.recetox-actions/versions/tool-versions.txt'
+          # Same file the pinned uv was resolved from (one source of truth per job,
+          # fetched at the ref this workflow was called with). Reading
+          # .recetox-actions/versions/tool-versions.txt instead would compare the
+          # repo against main's pins while installing the tagged ones.
+          PINS='${{ steps.uv.outputs.constraints }}'
           WANT="$(grep "^${BUILDER}==" "$PINS" | cut -d= -f3)"
           GOT="$(uv run --no-sync python -c "import importlib.metadata as m;print(m.version('${BUILDER}'))" 2>/dev/null || true)"
           if [ -z "$GOT" ]; then exit 0; fi

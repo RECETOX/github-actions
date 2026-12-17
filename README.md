@@ -126,6 +126,19 @@ reminder, not a failure.
 
 - Reusable workflows are consumed by **tag** (`@v1` moves with minor releases;
   `@v1.2.0` for strict pinning). Never `@main` from package repos.
+- What a tag actually pins, because the workflows reach back into this repo at
+  run time - three different sources, deliberately:
+
+  | Fetched from | What | Why |
+  |---|---|---|
+  the caller's tag (`github.action_ref`) | `versions/tool-versions.txt`, via `actions/setup-uv` | tool pins must move with the workflow version a repo opted into |
+  `ref: main` checkout (`.recetox-actions`) | `tools/*.py` and `versions/python-versions.json` | the supported-Python list has to track reality monthly without cutting a tag; the tools that read it must match it |
+  the calling repo | `pyproject.toml`, `uv.lock`, `.readthedocs.yaml` | the repo owns its own dependency and docs truth |
+
+  Consequence, and it is a real constraint on this repo: **`tools/*.py` must stay
+  backwards compatible with every released tag.** A tool change that changes what
+  a *passing* repo looks like needs a major tag plus caller migration PRs, not a
+  merge to main.
 - Release flow: PR → `self-test.yml` green → merge → tag `vX.Y.Z` + `git tag -f
   vX` (only for compatible changes) → batch-PRs bump callers on a schedule.
 - `matrix-refresh.yml` PRs the supported-Python list monthly; merging changes
