@@ -40,6 +40,23 @@ jobs:
               print('\n'.join(bad)); sys.exit(1)
           print('all YAML OK')
           EOF
+      - name: Lint workflows with actionlint
+        # PyYAML happily accepts files that GitHub REJECTS (a bad expression, a
+        # tab, a duplicate key). Exactly such a file made every repo's first run
+        # fail with zero jobs, so this is the one check that validates the file
+        # the way the runner parses it. Version and sha256 are pinned here rather
+        # than in versions/tool-versions.txt, which only feeds `uv run --with`
+        # pins - actionlint is a Go binary, not a Python package.
+        env:
+          ACTIONLINT_VER: 1.7.7
+          ACTIONLINT_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+        run: |
+          set -euo pipefail
+          archive="actionlint_${ACTIONLINT_VER}_linux_amd64.tar.gz"
+          curl -sSLO "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VER}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          tar xzf "${archive}" actionlint
+          ./actionlint -no-color
       - name: Secret declarations are complete
         # secrets.<undeclared> expands to '' rather than failing, and our steps
         # read '' as "skip" - so a renamed secret loses capability silently.

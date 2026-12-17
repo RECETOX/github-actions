@@ -14,6 +14,12 @@
 #    only WARNS when its major differs from the pin here.
 # Dependabot bumps happen ONLY in RECETOX/github-actions -> one PR updates the
 # whole org (injected pins immediately, reference pins via migration PRs).
+#
+# Only Python packages belong in this file: the workflows read it to build
+# `uv run --with <name>==<version>` arguments. Non-Python tooling used by this
+# repo's own self-test (actionlint) is pinned, with its sha256, inside
+# .github/workflows/self-test.yml - adding it here would make it look installable
+# by uv.
 uv==0.13.14
 twine==7.0.0
 ruff==0.17.7
