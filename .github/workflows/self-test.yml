@@ -175,8 +175,10 @@ jobs:
                       run = step.get('run')
                       if not run or 'pwsh' in str(step.get('shell', '')):
                           continue
-                      # ${{ ... }} is GitHub-expression syntax, not bash: replace it
-                      # with a placeholder so bash -n judges the bash itself.
+                      # dollar-plus-two-braces is GitHub-expression syntax, not bash.
+                      # Replace it with a placeholder so bash -n judges the bash itself.
+                      # Never write that sequence literally in a run: block - GitHub parses
+                      # every expression in the string, comments included, and rejects the file.
                       safe = re.sub(r'\$\{\{.*?\}\}', 'PLACEHOLDER', run)
                       with tempfile.NamedTemporaryFile('w', suffix='.sh', delete=False) as f:
                           f.write(safe); path = f.name
