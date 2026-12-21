@@ -91,7 +91,14 @@ cannot run on the new matrix - justify in the PR body).
 
 1. Replace bespoke test/lint/publish/docs workflows with ONE `ci.yml` caller
    (see README for the pattern). Declare only genuine `exclude:` entries with
-   an issue link as comment.
+   an issue link as comment. Before pushing, run the two checkers the way CI
+   runs them, not the way an editor does:
+   `uvx ruff@<pin> format .` - the lint job runs `format --check`, the formatter
+   also rewrites fenced Python blocks in Markdown, and `line-length` comes from
+   the repo's `[tool.ruff]` (100 in the template), so code hand-wrapped at the
+   default 88 is red; and plain `uv run mypy` **with no path** - CI passes none,
+   so `[tool.mypy] files` is the scope, while `mypy .` on the command line
+   *replaces* `files` and sweeps `docs/conf.py` in with it.
 2. Python: raise floor to `>=3.11` where below; drop EOL versions from any
    literal matrix; align upper caps with what tests actually pass.
 3. R: replace r.yml/r-conda/codecov.yml/lintr.yml/pkgdown.yml with callers of
@@ -103,7 +110,10 @@ cannot run on the new matrix - justify in the PR body).
 4. SonarCloud workflows: delete, **delete the `SONAR_TOKEN` secret too**, add
    Codecov badge. (aoptk, rcx-tk - both hold one today)
 5. README recommends conda? add a `conda-smoke.yml` caller (aoptk,
-   MSMetaEnhancer, RIAssigner, recetox-aplcms, ...).
+   MSMetaEnhancer, RIAssigner, recetox-aplcms, ...). `module:` is the **import**
+   name, not the channel name: `package: riassigner` imports as `RIAssigner`,
+   and the install assertion passing while the import fails means exactly that
+   mismatch, not a broken environment.
 6. Housekeeping: replace project_automation/cffconvert/link-check copies with
    one `housekeeping.yml` caller.
 7. Docs: do §1b (RTD config, `[docs]` extra, retire Pages, fix the advertised

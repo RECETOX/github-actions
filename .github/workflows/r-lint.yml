@@ -33,8 +33,10 @@
 #     fails with "Invalid DCF format", and a blank line between fields makes
 #     lintr report "Malformed config setting <field>" for the fields before it.
 #     Keep .lintr files free of comments and document them in DEVELOPMENT.md.
-#   * Pinned action majors: r-lib/actions v2, actions/checkout v5 -- see
-#     versions/r-versions.json, refresh quarterly.
+#   * Action majors are whatever the `uses:` lines below say; Dependabot bumps
+#     them in this repo only (see .github/dependabot.yml). They are not duplicated
+#     into prose here on purpose - a previous "pinned: checkout v5" comment was
+#     stale within days of checkout going to v7.
 # ---------------------------------------------------------------------------
 name: R lint (reusable)
 
@@ -80,7 +82,7 @@ jobs:
           path: .recetox-gh-actions
           # Tools/helper scripts are deliberately taken from main, not from the
           # caller's tag: the same rule as the .recetox-actions checkouts in the
-          # Python workflows (see README "What a tag actually pins"). Helper
+          # Python workflows (see README "Pinning: what @v1 actually pins"). Helper
           # scripts must therefore stay compatible with every released tag.
           ref: main
 

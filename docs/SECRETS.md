@@ -97,7 +97,7 @@ None of them is a secret; all of them are required for the program to be real.
 **Codecov repo activation** | codecov.io → Add repository | coverage reports existing at all |
 **Code scanning default setup** | org Settings → Code security | CodeQL without any per-repo workflow or secret |
 **Branch protection** + required check names | org ruleset or per repo | the gates actually gating. Use the job names the reusable workflows produce, e.g. `Policy (uv-only + declared range)`, `Lint (ruff)`, `Type check (mypy)`, `Test 3.12 / ubuntu-latest`, `Docs build (RTD parity)`; matrix cells multiply, so list them per repo you migrate |
-**`v1` tag** on `github-actions` | git | every caller - `uses:` refs are `@v1`, never `@main`. The two *runtime checkouts* the workflows do (`.recetox-actions` for `tools/*.py`, `.recetox-gh-actions` for the R helper scripts) are on `main` by design; README "What a tag actually pins" says what each ref pins and the compatibility rule that follows |
+**`v1` tag** on `github-actions` | git | every caller - `uses:` refs are `@v1`, never `@main`. The two *runtime checkouts* the workflows do (`.recetox-actions` for `tools/*.py`, `.recetox-gh-actions` for the R helper scripts) are on `main` by design; README "Pinning: what `@v1` actually pins" says what each ref pins and the compatibility rule that follows |
 
 ## 4. Two behaviours worth knowing before you debug
 
