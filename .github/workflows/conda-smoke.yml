@@ -20,11 +20,19 @@ on:
   workflow_call:
     inputs:
       package:
-        description: Package name on the conda channel
+        description: >
+          Package name on the conda channel. This is NOT necessarily the import
+          name - the channel lowercases (riassigner), the code does not
+          (RIAssigner) - so `module` is a separate input.
         type: string
         required: true
       module:
-        description: Import name to smoke-test (empty = skip import, run smoke_cmd instead)
+        description: >
+          Import name to smoke-test (empty = skip import, run smoke_cmd instead).
+          Use the name you would type after `import`, not the channel name:
+          package riassigner imports as RIAssigner, which is exactly the pair that
+          made the first live run of this workflow fail on `import riassigner`
+          after the install assertion had already passed.
         type: string
         required: false
         default: ""
@@ -75,7 +83,19 @@ jobs:
             /tmp/env-list.txt
       - name: Import smoke test
         if: inputs.module != ''
-        run: micromamba run -n smoke python -c "import ${{ inputs.module }}; print(getattr(${{ inputs.module }}, '__version__', 'unknown version'))"
+        run: |
+          set -euo pipefail
+          MOD='${{ inputs.module }}'
+          # Failure here usually means the caller passed the CHANNEL name, not the
+          # import name (riassigner -> RIAssigner). The install step above already
+          # proved the package is in the env, so say that explicitly and list the
+          # candidate import names instead of leaving a bare ImportError.
+          if ! micromamba run -n smoke python -c "import ${MOD}; print(getattr(${MOD}, '__version__', 'unknown version'))"; then
+            echo "::error::'import ${MOD}' failed even though '${{ inputs.package }}' installed and was verified in the env"
+            echo "Channels lowercase package names; import names are not lowercased. If they differ, pass the post-import name in the 'module' input. Directories in this env's site-packages:"
+            micromamba run -n smoke python -c 'import os, site; print("\n".join(sorted(d for d in os.listdir(site.getsitepackages()[0]) if not d.startswith("_"))))' | head -40
+            exit 1
+          fi
       - name: Extra smoke command
         if: inputs.smoke_cmd != ''
         run: micromamba run -n smoke ${{ inputs.smoke_cmd }}
