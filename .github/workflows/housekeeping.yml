@@ -69,7 +69,10 @@ jobs:
       # longer needed.
       #
       # Fill this in once, with a token that can read org projects:
-      #   gh api graphql -f query='{organization(login:"RECETOX"){projectV2s(first:5){nodes{number title id}}}}'
+      #   1. read the number from the board URL: github.com/orgs/RECETOX/projects/<number>
+      #   2. gh api graphql -f query='{organization(login:"RECETOX"){projectsV2(first:20){nodes{number title id}}}}'
+      # GitHub has no single-board-per-org assumption: an org can have many boards,
+      # so which one receives items is chosen here, not discovered at run time.
       # Until then leave it as UNSET: the job says so and skips, and
       # self-test.yml accepts either UNSET or a real PVT_... id, so a half-pasted
       # value cannot pass unnoticed.
@@ -96,5 +99,5 @@ jobs:
           if [ -z "${GH_TOKEN:-}" ]; then
             echo "::notice::project automation skipped - PROJECT_AUTOMATION_TOKEN not configured"
           else
-            echo "::warning::project automation skipped - PROJECT_ID is still UNSET in .github/workflows/housekeeping.yml. Fill it with the board's node id from: gh api graphql -f query='{organization(login:\"RECETOX\"){projectV2s(first:5){nodes{number title id}}}}'"
+            echo "::warning::project automation skipped - PROJECT_ID is still UNSET in .github/workflows/housekeeping.yml. Fill it with the board's node id: read the number from github.com/orgs/RECETOX/projects/<number>, then run gh api graphql -f query='{organization(login:\"RECETOX\"){projectsV2(first:20){nodes{number title id}}}}' and copy the id"
           fi
