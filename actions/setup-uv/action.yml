@@ -65,20 +65,45 @@ runs:
         restore-keys: |
           uv-${{ runner.os }}-
 
-    - name: Install pinned uv
-      id: install
+    - name: Read the pinned uv version
+      id: uvpin
       shell: bash
-      env:
-        UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
       run: |
         set -euo pipefail
         UV_V="$(grep '^uv==' '${{ steps.pins.outputs.constraints }}' | cut -d= -f3)"
-        if [ -z "$UV_V" ]; then echo "::error::no uv== pin in tool-versions.txt"; exit 1; fi
-        # astral.sh is the domain; astral-sh is only the GitHub org name and is
-        # not resolvable (curl exit 6 - which is what every Python job died with
-        # on the first live run).
-        curl -LsSf "https://astral.sh/uv/${UV_V}/install.sh" | sh
-        echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
-        echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "$GITHUB_ENV"
-        uv --version
+        if [ -z "$UV_V" ]; then echo "::error::no uv== pin in the constraints file"; exit 1; fi
         echo "version=${UV_V}" >> "$GITHUB_OUTPUT"
+        # Set before uv ever runs, so downloads land where the cache step above
+        # looks for them.
+        echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "$GITHUB_ENV"
+
+    - name: Install pinned uv
+      # The official installer, not `curl https://astral.sh/uv/<v>/install.sh | sh`.
+      # That shell installer unpacks a .zip with `unzip`, which Git Bash does not
+      # ship, so every Windows matrix cell died with
+      # "sh: line 2056: unzip: command not found" while ubuntu and macos passed.
+      # This action downloads and extracts uv itself on all three OSes, and still
+      # installs exactly the version our pin file names.
+      uses: astral-sh/setup-uv@v10
+      with:
+        version: ${{ steps.uvpin.outputs.version }}
+        # Caching stays ours: the actions/cache step above keys on the caller's
+        # lockfile, whereas this action's own cache goes through the cache API and
+        # wants `cache: write` in every calling job. A caller that forgets it gets
+        # "requesting 'cache: write', but is only allowed 'cache: none'" and the
+        # whole workflow file is rejected before any job runs - the permissions
+        # trap that cost the first day of this program.
+        enable-cache: false
+
+    - name: Check the installed uv is the pinned one
+      id: install
+      shell: bash
+      run: |
+        set -euo pipefail
+        GOT="$(uv --version | awk '{print $2}')"
+        WANT='${{ steps.uvpin.outputs.version }}'
+        if [ "$GOT" != "$WANT" ]; then
+          echo "::error::uv ${GOT} is on PATH but ${WANT} is pinned - something else provided uv"
+          exit 1
+        fi
+        echo "version=${GOT}" >> "$GITHUB_OUTPUT"
