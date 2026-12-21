@@ -1,14 +1,15 @@
 # ---------------------------------------------------------------------------
 # RECETOX composite action: set up an R CI environment in one place.
 #
-# Wraps r-lib/actions' pandoc + R + dependency setup (majors pinned at v2,
-# see versions/r-versions.json) so that every RECETOX reusable workflow
+# Wraps r-lib/actions' pandoc + R + dependency setup (v2 today, per the `uses:`
+# lines below - Dependabot bumps them here, and versions/r-versions.json holds R
+# versions only) so that every RECETOX reusable workflow
 # (r-package.yml, r-lint.yml, r-pkgdown.yml) installs dependencies the exact
 # same way ("deps in one place"). Package repositories may also use it
 # directly:
 #
 #   steps:
-#     - uses: actions/checkout@v5
+#     - uses: actions/checkout@v7
 #     - uses: RECETOX/github-actions/actions/setup-r-env@v1
 #       with:
 #         extra-packages: any::rcmdcheck

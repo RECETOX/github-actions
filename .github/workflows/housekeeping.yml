@@ -68,15 +68,15 @@ jobs:
       # a node id). Setting RECETOX_PROJECT_NUMBER as an org variable is no
       # longer needed.
       #
-      # Fill this in once, with a token that can read org projects:
-      #   1. read the number from the board URL: github.com/orgs/RECETOX/projects/<number>
-      #   2. gh api graphql -f query='{organization(login:"RECETOX"){projectsV2(first:20){nodes{number title id}}}}'
-      # GitHub has no single-board-per-org assumption: an org can have many boards,
-      # so which one receives items is chosen here, not discovered at run time.
-      # Until then leave it as UNSET: the job says so and skips, and
-      # self-test.yml accepts either UNSET or a real PVT_... id, so a half-pasted
-      # value cannot pass unnoticed.
-      PROJECT_ID: UNSET
+      # Board 15 "SpecDat RI" (https://github.com/orgs/RECETOX/projects/15),
+      # chosen by the org on 2026-12-21 as the inbox for CI-filed items. Note that
+      # RECETOX has ten boards and no repo files to any of them from a workflow
+      # today, so this board is a decision, not something discoverable from the
+      # existing repositories - changing it means changing the one line below.
+      #   gh api graphql -f query='{organization(login:"RECETOX"){projectV2(number:15){id title url}}}'
+      # self-test.yml accepts UNSET or a PVT_... id, so a half-pasted value fails
+      # rather than filing items to the wrong board.
+      PROJECT_ID: PVT_kwDOBB10BM4AOEvx
     steps:
       - name: Link item to org project board
         if: env.GH_TOKEN != '' && env.PROJECT_ID != 'UNSET'

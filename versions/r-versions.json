@@ -1,5 +1,5 @@
 {
   "r_versions": ["release"],
   "optional_oldrel": ["devel"],
-  "note": "r-lib/actions majors are pinned in workflow comments; refresh quarterly"
+  "note": "R versions only. Action majors live in the `uses:` lines of the workflows that use them, and Dependabot bumps them there; they are deliberately not restated in prose or in this file, because a duplicated major goes stale the day it is written."
 }

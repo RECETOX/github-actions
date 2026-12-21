@@ -36,8 +36,10 @@
 #                        caller; a green deploy job that published nowhere is the
 #                        worst kind of green.
 #   * Python repos do not use this file: their docs live on Read the Docs (D2').
-#   * Pinned action majors: r-lib/actions v2, actions/* v4/v5,
-#     peaceiris/actions-gh-pages v4 -- see versions/r-versions.json.
+#   * Action majors are whatever the `uses:` lines below say; Dependabot bumps
+#     them in this repo only. Not restated in prose - "actions/* v4/v5" here was
+#     stale the day upload-artifact went to v7 and download-artifact was left
+#     behind next to it.
 # ---------------------------------------------------------------------------
 name: R pkgdown site (reusable)
 
@@ -114,7 +116,10 @@ jobs:
       contents: write
     steps:
       - name: Download site artifact
-        uses: actions/download-artifact@v4
+        # v7 to match the upload-artifact@v7 that produced it: upload v4 and download v4
+        # were a pair until Dependabot bumped only the upload side, and a mixed pair is
+        # exactly the state a prose "pinned: actions/* v4/v5" comment hides.
+        uses: actions/download-artifact@v7
         with:
           name: pkgdown-site
           path: site
