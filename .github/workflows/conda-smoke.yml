@@ -61,8 +61,18 @@ jobs:
             python=${{ inputs.python_version }}
       - name: Install from channel
         run: |
-          micromamba install -y -n smoke -c "${{ inputs.channel }}" -c conda-forge "${{ inputs.package }}"
-          micromamba run -n smoke conda list "${{ inputs.package }}"
+          set -euo pipefail
+          PKG='${{ inputs.package }}'
+          micromamba install -y -n smoke -c "${{ inputs.channel }}" -c conda-forge "$PKG"
+          # There is no `conda` inside a micromamba environment (the runner has no
+          # conda at all) - `micromamba run -n smoke conda list` died with
+          # "exec: conda: not found". And `micromamba list <regex>` exits 0 when
+          # nothing matched, so asserting on the exact name column is the only way
+          # that cannot report green for a package that is not installed.
+          micromamba list -n smoke > /tmp/env-list.txt
+          awk -v p="$PKG" '$1 == p { print "installed: " $1 " " $2 " " $3; found = 1 }
+                            END { if (!found) { print "::error::" p " is not in the env after install"; exit 1 } }' \
+            /tmp/env-list.txt
       - name: Import smoke test
         if: inputs.module != ''
         run: micromamba run -n smoke python -c "import ${{ inputs.module }}; print(getattr(${{ inputs.module }}, '__version__', 'unknown version'))"

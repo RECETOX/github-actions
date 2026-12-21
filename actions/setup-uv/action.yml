@@ -74,7 +74,10 @@ runs:
         set -euo pipefail
         UV_V="$(grep '^uv==' '${{ steps.pins.outputs.constraints }}' | cut -d= -f3)"
         if [ -z "$UV_V" ]; then echo "::error::no uv== pin in tool-versions.txt"; exit 1; fi
-        curl -LsSf "https://astral-sh/uv/${UV_V}/install.sh" | sh
+        # astral.sh is the domain; astral-sh is only the GitHub org name and is
+        # not resolvable (curl exit 6 - which is what every Python job died with
+        # on the first live run).
+        curl -LsSf "https://astral.sh/uv/${UV_V}/install.sh" | sh
         echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
         echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "$GITHUB_ENV"
         uv --version
