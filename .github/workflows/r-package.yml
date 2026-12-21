@@ -27,8 +27,9 @@
 #     see versions/r-versions.json -- refresh quarterly.
 #   * Dependencies are installed via the shared composite action
 #     actions/setup-r-env (deps in one place).
-#   * Coverage goes to Codecov only (no SonarCloud); tokenless upload works
-#     for public repos, pass codecov_token for private ones.
+#   * Coverage goes to Codecov only (no SonarCloud). Codecov needs a token for
+#     every upload since tokenless uploads were retired: pass codecov_token or
+#     the coverage job computes the number and skips the upload with a warning.
 # ---------------------------------------------------------------------------
 name: R package check (reusable)
 
@@ -74,8 +75,9 @@ on:
     secrets:
       codecov_token:
         description: >-
-          Codecov upload token. Optional: tokenless uploads work for public
-          repositories.
+          Codecov upload token. Codecov rejects tokenless uploads, so without it
+          the coverage job computes the number and skips the upload with a
+          warning.
         required: false
 
 permissions:
@@ -155,11 +157,33 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
           extra-repositories: ${{ inputs.extra_repos }}
 
-      - name: Upload coverage to Codecov
+      - name: Coverage (covr) with Codecov upload
         working-directory: ${{ inputs.working-directory }}
         shell: bash
         env:
-          # Empty when the caller passes no secret -> covr falls back to a
-          # tokenless Codecov upload (fine for public repositories).
+          # Empty when the caller passes no secret.
           CODECOV_TOKEN: ${{ secrets.codecov_token }}
-        run: Rscript -e 'covr::codecov(quiet = FALSE)'
+        run: |
+          set -euo pipefail
+          # Codecov rejects tokenless uploads outright now ("Token required - not
+          # valid tokenless upload", HTTP 400) - for public repos too. The old
+          # assumption that only private repos need a token came from mzmlr-era
+          # workflows and is no longer true.
+          #
+          # Coverage is still computed without a token, because a silently missing
+          # coverage number is how mzspeclib-r ended up green-but-publishing-
+          # nothing; the skip is announced in the log and the job summary instead.
+          if [ -z "${CODECOV_TOKEN:-}" ]; then
+            echo "::warning::CODECOV_TOKEN is not set - coverage is computed but NOT uploaded to Codecov"
+            {
+              echo "### Coverage not uploaded"
+              echo
+              echo "Codecov requires a token for every upload (tokenless uploads were"
+              echo "retired), so this run measured coverage locally and stopped there."
+              echo "Set the \`CODECOV_TOKEN\` secret to publish it - see"
+              echo "RECETOX/github-actions docs/SECRETS.md."
+            } >> "$GITHUB_STEP_SUMMARY"
+            Rscript -e 'cov <- covr::package_coverage(); covr::to_cobertura(cov, "coverage.xml"); cat(sprintf("Coverage: %.2f%%\n", covr::percent_coverage(cov)))'
+          else
+            Rscript -e 'covr::codecov(quiet = FALSE)'
+          fi

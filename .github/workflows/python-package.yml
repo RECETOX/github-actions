@@ -76,7 +76,9 @@ on:
         default: "."
     secrets:
       codecov_token:
-        description: Optional Codecov token (public repos work tokenless)
+        description: >
+          Codecov token. Codecov rejects tokenless uploads, so without it the
+          upload step is skipped with a warning (coverage is still collected).
         required: false
 
 permissions:
@@ -201,8 +203,21 @@ jobs:
           # plain `pytest`: the whole suite must be CI-safe (self-skipping tests,
           # never a deselected subset).
           uv run --no-sync "${INJECT[@]}" pytest -v ${{ inputs.pytest_args }}
-      - name: Upload coverage
+      - name: Decide whether coverage can be uploaded
+        id: cov
         if: inputs.coverage == 'codecov' && always()
+        shell: bash
+        env:
+          CODECOV_TOKEN: ${{ secrets.codecov_token }}
+        run: |
+          if [ -n "${CODECOV_TOKEN:-}" ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::CODECOV_TOKEN is not set - coverage is collected by pytest but NOT uploaded (Codecov rejects tokenless uploads)"
+          fi
+      - name: Upload coverage
+        if: inputs.coverage == 'codecov' && always() && steps.cov.outputs.upload == 'true'
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.codecov_token }}

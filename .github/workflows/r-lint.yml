@@ -24,7 +24,15 @@
 #   * The annotation helper (scripts/lintr-annotations.R) is shared from this
 #     repository via a second checkout into .recetox-gh-actions (reusable
 #     workflows cannot execute files from their own repo without checking it
-#     out).
+#     out). It comes from main, like the other tool checkouts: see "What a tag
+#     actually pins" in the README - helper scripts must stay compatible with
+#     every released tag.
+#   * The package's .lintr is read by read.dcf(), which is stricter than it
+#     looks: NO comment lines, NO blank lines, one field per line (a folded
+#     value may continue on indented lines). A file that starts with "# ..."
+#     fails with "Invalid DCF format", and a blank line between fields makes
+#     lintr report "Malformed config setting <field>" for the fields before it.
+#     Keep .lintr files free of comments and document them in DEVELOPMENT.md.
 #   * Pinned action majors: r-lib/actions v2, actions/checkout v5 -- see
 #     versions/r-versions.json, refresh quarterly.
 # ---------------------------------------------------------------------------
@@ -70,8 +78,11 @@ jobs:
         with:
           repository: RECETOX/github-actions
           path: .recetox-gh-actions
-          # Keep this ref in sync with the workflow tag callers use.
-          ref: v1
+          # Tools/helper scripts are deliberately taken from main, not from the
+          # caller's tag: the same rule as the .recetox-actions checkouts in the
+          # Python workflows (see README "What a tag actually pins"). Helper
+          # scripts must therefore stay compatible with every released tag.
+          ref: main
 
       - name: Lint package
         working-directory: ${{ inputs.working-directory }}
@@ -79,8 +90,19 @@ jobs:
         run: |
           # Run lintr without failing here; dump the results as JSON for the
           # annotation step (schema documented in scripts/lintr-annotations.R).
+          #
+          # lint_package() is called with no arguments on purpose: current lintr
+          # (3.4) takes `path`, not `dir`, and has no `error_on_lint` parameter -
+          # extra arguments are forwarded to lint() and abort with "Found unknown
+          # arguments in `...`". The working directory is already the package root
+          # (working-directory above), which is the default path. Whether lints
+          # fail the build is decided by the annotation step from inputs.fail_on_lint,
+          # so nothing here needs to error.
+          # SC2016: the $ inside the quoted R code is R's list-extraction operator
+          # (l$filename), not a shell variable - it must reach R literally.
+          # shellcheck disable=SC2016
           Rscript -e '
-            lints <- lintr::lint_package(dir = ".", error_on_lint = FALSE)
+            lints <- lintr::lint_package()
             res <- data.frame(
               filename = vapply(lints, function(l) l$filename, character(1)),
               line_number = vapply(lints, function(l) as.integer(l$line_number), integer(1)),

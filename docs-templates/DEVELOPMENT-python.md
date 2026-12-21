@@ -152,4 +152,6 @@ def test_uses_live_api():
 ## Coverage
 
 pytest writes `coverage.xml` via `pytest-cov` and CI uploads it to Codecov.
-For private repositories set the `CODECOV_TOKEN` repository secret.
+Set `CODECOV_TOKEN` (org or repository secret): Codecov rejects tokenless
+uploads, so without it the coverage number is computed and printed but never
+uploaded, and the run says so in a warning.
