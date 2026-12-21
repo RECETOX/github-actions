@@ -166,14 +166,29 @@ jobs:
       - name: mypy
         working-directory: ${{ inputs.working-directory }}
         run: |
+          set -euo pipefail
           if ! grep -q '^\[tool\.mypy\]' pyproject.toml 2>/dev/null && [ ! -f mypy.ini ] && [ ! -f setup.cfg ]; then
             echo "::warning title=no mypy config::add [tool.mypy] to pyproject.toml (see python-package-template)"
             exit 0
           fi
           MYPY_V="$(grep '^mypy==' '${{ steps.pyenv.outputs.constraints }}' | cut -d= -f3)"
+          # Pass no path when the config already names one. A path on the command
+          # line does not narrow `files`/`packages` in [tool.mypy], it REPLACES them:
+          # `mypy .` type checks the whole tree no matter what the repo scoped itself
+          # to. That is why every Sphinx repo's docs/conf.py shows up here with
+          # [var-annotated] errors it never asked for (verified in place: one config,
+          # `mypy` -> 1 source file, `mypy .` -> 2, the extra one being docs/conf.py).
+          # With no scope in the config there is nothing to honour, and mypy exits 2
+          # on "Missing target", so that case has to name a path.
+          if grep -qE '^[[:space:]]*(files|packages|modules)[[:space:]]*=' \
+               pyproject.toml mypy.ini setup.cfg 2>/dev/null; then
+            TARGET=()
+          else
+            TARGET=(.)
+          fi
           # --with injects the org-pinned mypy into the locked project env
           # without touching uv.lock.
-          uv run --no-sync --with "mypy==${MYPY_V}" mypy .
+          uv run --no-sync --with "mypy==${MYPY_V}" mypy "${TARGET[@]}"
 
   test:
     name: Test ${{ matrix.python }} / ${{ matrix.os }}
