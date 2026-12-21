@@ -8,24 +8,28 @@ secrets that normally exist in a CI setup:
 |---|---|
 `PYPI_API_TOKEN` / `TWINE_PASSWORD` | OIDC **trusted publishing** (`uv publish --trusted-publishing always`), configured on the PyPI side, no value stored in GitHub (`python-publish.yml`) |
 a docs deploy token / `GH_PAGES_TOKEN` | Read the Docs pulls from GitHub and is configured by `.readthedocs.yaml` in the repo; `docs.yml` builds and never deploys (policy D2') |
-per-repo Codecov tokens | one optional org-level `CODECOV_TOKEN`; public repos upload tokenless anyway |
+per-repo Codecov tokens | one org-level `CODECOV_TOKEN`; Codecov rejects tokenless uploads for public and private repos alike, so without it the coverage job measures coverage and skips the upload with a warning |
 `SONAR_TOKEN` | dropped with decision D1 (CodeQL + ruff/mypy) |
 conda/Bioconda upload tokens | `conda-smoke.yml` only *installs* published artifacts; recipes are PR'd to bioconda by hand |
 
 What follows is therefore the full list of things you *may* set, what breaks
 without them, and what must **not** be created.
 
-## 1. Set these (all optional, all at org level)
+## 1. Set these (all at org level; none of them is required for CI to turn green)
+
+The design goal is that a repo migrating here passes without any secret. What a
+missing secret costs is a *feature* - coverage uploads, project automation - and
+each skip is announced in the run, never silent.
 
 GitHub → org **Settings** → **Secrets and variables** → **Actions** →
 *New organization secret* / *New organization variable*.
 
 | Name | Kind | Needed for | If absent |
 |---|---|---|---|
-| `CODECOV_TOKEN` | secret | coverage upload from **private** repos: `qa-py-sandbox`, `qa-py-sandbox-b`, `qa-r-sandbox`, any private package repo | CI stays **green** and uploads nothing. The upload step runs with `fail_ci_if_error: false`, so a missing token is silent by design - never read "coverage uploaded" off a green run |
-| `PROJECT_AUTOMATION_TOKEN` | secret | `housekeeping.yml`'s project-board job (adds issues/PRs to an org Project v2) | the job prints "Skipped (no project_token secret)" and passes. Every org repo used to run its own copy of this automation; one secret replaces them |
+| `CODECOV_TOKEN` | secret | **any** coverage upload - Codecov retired tokenless uploads, so this is required for public repos too: `python-package.yml`, `r-package.yml`, and the sandboxes `qa-py-sandbox`, `qa-py-sandbox-b`, `qa-r-sandbox` | CI stays **green** and uploads nothing: the R job prints a warning plus a job-summary note, the Python job skips the upload step. Never read "coverage uploaded" off a green run - check the repository's Codecov page once, then trust it |
+| `PROJECT_AUTOMATION_TOKEN` | secret | `housekeeping.yml`'s project-board job (adds issues/PRs to an org Project v2) | the job prints a notice and passes. Every org repo used to run its own copy of this automation; one secret replaces them |
 | `RHUB_TOKEN` | secret | `r-rhub.yml` only (mzmlr today) - the R-hub API | the R-hub job fails. Set it per repo, not org-wide: only the repos that call `r-rhub.yml` need it |
-| `RECETOX_PROJECT_NUMBER` | **variable** | which Project v2 the automation writes to (defaults to `1` if unset) | project automation targets project number 1 |
+| `PROJECT_ID` (not a secret) | constant in `housekeeping.yml` | which Project v2 the automation writes to. One board for the whole org, so its node id is hardcoded instead of queried per run: `gh api graphql -f query='{organization(login:"RECETOX"){projectV2s(first:5){nodes{number title id}}}}'` | Until filled it stays `UNSET`: the job warns and skips, and `self-test.yml` accepts `UNSET` or a real `PVT_...` id only |
 
 Base64/JSON values are not involved anywhere; these are plain strings.
 
@@ -92,17 +96,17 @@ None of them is a secret; all of them are required for the program to be real.
 **Read the Docs project** per Python repo (import from Git) | readthedocs.org | hosting for all Python docs; `.readthedocs.yaml` is the whole config. 8 to import/confirm + 2 new (epyraw, wtv) |
 **Codecov repo activation** | codecov.io → Add repository | coverage reports existing at all |
 **Code scanning default setup** | org Settings → Code security | CodeQL without any per-repo workflow or secret |
-**Branch protection** + required check names (`Policy (uv-only + declared range)`, `test (...)`, `docs`, ...) | org ruleset or per repo | the gates actually gating |
-**`v1` tag** on `github-actions` | git | every caller - all refs are `@v1`, never `@main` |
+**Branch protection** + required check names | org ruleset or per repo | the gates actually gating. Use the job names the reusable workflows produce, e.g. `Policy (uv-only + declared range)`, `Lint (ruff)`, `Type check (mypy)`, `Test 3.12 / ubuntu-latest`, `Docs build (RTD parity)`; matrix cells multiply, so list them per repo you migrate |
+**`v1` tag** on `github-actions` | git | every caller - `uses:` refs are `@v1`, never `@main`. The two *runtime checkouts* the workflows do (`.recetox-actions` for `tools/*.py`, `.recetox-gh-actions` for the R helper scripts) are on `main` by design; README "What a tag actually pins" says what each ref pins and the compatibility rule that follows |
 
 ## 4. Two behaviours worth knowing before you debug
 
 **Fork pull requests see no secrets at all.** GitHub does not expose
 organization or repository secrets to `pull_request` events from forks. For this
-org that is harmless by construction: coverage uploads are tokenless on public
-repos, docs need nothing, and publishing only runs on `release`. If a future
-workflow needs a secret during a fork PR, it needs redesigning, not a permission
-change.
+org that is harmless by construction: without a token the coverage jobs skip the
+upload with a warning (they would do that anyway on a fork), docs need nothing,
+and publishing only runs on `release`. If a future workflow needs a secret during
+a fork PR, it needs redesigning, not a permission change.
 
 **`workflow_call` does not inherit secrets.** A caller must name them:
 
@@ -110,7 +114,7 @@ change.
   ci:
     uses: RECETOX/github-actions/.github/workflows/python-package.yml@v1
     secrets:
-      codecov_token: ${{ secrets.CODECOV_TOKEN }}   # omit -> empty -> skipped
+      codecov_token: ${{ secrets.CODECOV_TOKEN }}   # omit -> empty -> upload skipped with a warning
 ```
 
 Both templates and all three sandboxes already pass it this way. `secrets:
@@ -164,7 +168,7 @@ galaxytools | `OPENAI_API_KEY`, `OPENAI_ENDPOINT_URL`, `PAT`, `TS_API_KEY`, `TTS
 workflow-testing | `GALAXY_URL`, `GALAXY_USER_KEY` | keep - keys for a throwaway test instance |
 ei_spectra_predictions | `PAT` | review (same naming concern as above) |
 data-analysis-tasks | `PROJECT_TOKEN_PRIVATE` | review - unclear owner |
-all others | none visible | the org is not secret-heavy; adding `CODECOV_TOKEN` at org level is the only new value this program introduces |
+all others | none visible | the org is not secret-heavy; adding `CODECOV_TOKEN` at org level is the only new value this program introduces - and without it no coverage report is ever uploaded, so it is optional only in the sense that CI still passes |
 
 Nothing here blocks the program. Two rows (`SONAR_TOKEN` ×2, `PYPI_TOKEN`) are
 cleanup items that belong in the same PR as the workflow they replace, so the

@@ -162,7 +162,7 @@ exist, scopes, rotation notes and the live baseline of what the org holds today:
 |---|---|
 | Code scanning (CodeQL) default setup | org Settings → Code security |
 | **Read the Docs project per Python repo** | readthedocs.org → Add Project → from Git; `.readthedocs.yaml` does the rest. For the two mkdocs repos this *replaces* GitHub Pages: import + verify on RTD first, then retire Pages (see `docs/MIGRATING.md`) |
-| `CODECOV_TOKEN` (optional; public repos work without, private sandboxes need it) | org secret |
-| `PROJECT_AUTOMATION_TOKEN` + `RECETOX_PROJECT_NUMBER` | org secret/variable (housekeeping) |
+| `CODECOV_TOKEN` (no token → coverage is measured but not uploaded, with a warning; Codecov rejects tokenless uploads for public repos too) | org secret |
+| `PROJECT_AUTOMATION_TOKEN` | org secret (housekeeping). The board itself is hardcoded as `PROJECT_ID` in `housekeeping.yml` — no org variable, no per-run lookup |
 | `RHUB_TOKEN` | **repo** secret, only on repos calling `r-rhub.yml` (mzmlr) |
 | PyPI trusted publisher per project | PyPI project settings (D3) - no token in GitHub |

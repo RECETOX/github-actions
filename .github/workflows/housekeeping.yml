@@ -61,22 +61,40 @@ jobs:
     if: github.event_name == 'issues' || github.event_name == 'pull_request'
     env:
       GH_TOKEN: ${{ secrets.project_token }}
-      PROJECT_NUMBER: ${{ vars.RECETOX_PROJECT_NUMBER }}
+      # Every RECETOX issue and PR goes on ONE Project v2 board, so the board's
+      # node ID is a constant, not a lookup. This used to run two graphql queries
+      # on every issue and PR: org+number -> project id (pure repetition, now
+      # hardcoded) and URL -> item id (stays: only GitHub can map an item URL to
+      # a node id). Setting RECETOX_PROJECT_NUMBER as an org variable is no
+      # longer needed.
+      #
+      # Fill this in once, with a token that can read org projects:
+      #   gh api graphql -f query='{organization(login:"RECETOX"){projectV2s(first:5){nodes{number title id}}}}'
+      # Until then leave it as UNSET: the job says so and skips, and
+      # self-test.yml accepts either UNSET or a real PVT_... id, so a half-pasted
+      # value cannot pass unnoticed.
+      PROJECT_ID: UNSET
     steps:
       - name: Link item to org project board
-        if: env.GH_TOKEN != ''
+        if: env.GH_TOKEN != '' && env.PROJECT_ID != 'UNSET'
         env:
           ITEM_URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
         run: |
           set -euo pipefail
-          PROJECT_NUMBER="${PROJECT_NUMBER:-1}"
-          PROJECT_ID="$(gh api graphql -f query="query{organization(login: \"RECETOX\"){projectV2(number: ${PROJECT_NUMBER}){id}}}" -q '.data.organization.projectV2.id')"
           ITEM_ID="$(gh api graphql -f query="query{url(\"${ITEM_URL}\"){... on PullRequest{id} ... on Issue{id}}}" -q '.data.node.id')"
+          # SC2016: the $projectId/$contentId below are GraphQL variables, resolved
+          # server-side by gh's graphql API - they must NOT be expanded by bash.
+          # shellcheck disable=SC2016
           gh api graphql \
             -f projectId="${PROJECT_ID}" \
             -f contentId="${ITEM_ID}" \
             -f query='mutation($projectId: ID!, $contentId: ID!){addProjectV2ItemById(input:{projectId:$projectId, contentId:$contentId}){item{id}}}'
-          echo "added ${ITEM_URL} to project"
-      - name: Skipped (no project_token secret)
-        if: env.GH_TOKEN == ''
-        run: echo "::notice::project automation skipped - PROJECT_AUTOMATION_TOKEN not configured"
+          echo "added ${ITEM_URL} to project ${PROJECT_ID}"
+      - name: Skipped (project automation not configured)
+        if: env.GH_TOKEN == '' || env.PROJECT_ID == 'UNSET'
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::notice::project automation skipped - PROJECT_AUTOMATION_TOKEN not configured"
+          else
+            echo "::warning::project automation skipped - PROJECT_ID is still UNSET in .github/workflows/housekeeping.yml. Fill it with the board's node id from: gh api graphql -f query='{organization(login:\"RECETOX\"){projectV2s(first:5){nodes{number title id}}}}'"
+          fi
