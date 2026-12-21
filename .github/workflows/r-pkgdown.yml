@@ -97,7 +97,7 @@ jobs:
         run: Rscript -e 'pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)'
 
       - name: Upload site artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pkgdown-site
           path: ${{ inputs.working-directory }}/docs
