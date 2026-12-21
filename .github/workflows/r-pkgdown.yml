@@ -119,7 +119,7 @@ jobs:
         # v7 to match the upload-artifact@v7 that produced it: upload v4 and download v4
         # were a pair until Dependabot bumped only the upload side, and a mixed pair is
         # exactly the state a prose "pinned: actions/* v4/v5" comment hides.
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: pkgdown-site
           path: site
