@@ -98,7 +98,14 @@ cannot run on the new matrix - justify in the PR body).
    the repo's `[tool.ruff]` (100 in the template), so code hand-wrapped at the
    default 88 is red; and plain `uv run mypy` **with no path** - CI passes none,
    so `[tool.mypy] files` is the scope, while `mypy .` on the command line
-   *replaces* `files` and sweeps `docs/conf.py` in with it.
+   *replaces* `files` and sweeps `docs/conf.py` in with it. Third checker: run the
+   pinned actionlint (version and sha256 in `self-test.yml`) over the new `ci.yml` -
+   it is the only local tool that parses a workflow the way the runner does. One of its
+   rules reads like folklore until it bites: a GitHub expression (dollar sign followed
+   by two opening braces) inside a `run:` block is interpolated, **comments in that
+   script included**, and type-checked against that job's own context - so a comment
+   describing some other job's expression is an error here, not documentation. The
+   incident that made every repo's first run fail with zero jobs was one of those.
 2. Python: raise floor to `>=3.11` where below; drop EOL versions from any
    literal matrix; align upper caps with what tests actually pass.
 3. R: replace r.yml/r-conda/codecov.yml/lintr.yml/pkgdown.yml with callers of

@@ -194,6 +194,14 @@ jobs:
     name: Test ${{ matrix.python }} / ${{ matrix.os }}
     needs: plan
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        # Not cosmetic. `run:` without a shell means pwsh on a Windows runner and sh on
+        # the other two, so bash syntax fails ONLY on Windows: this step's `INJECT=()`
+        # array reached PowerShell as "An expression was expected after '('" and the
+        # whole Windows column went red while ubuntu and macos were green. Set per job,
+        # so a step added later cannot forget it - self-test.yml enforces the rule.
+        shell: bash
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}

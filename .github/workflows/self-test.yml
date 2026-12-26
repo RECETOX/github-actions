@@ -93,6 +93,52 @@ jobs:
               sys.exit(1)
           print(f'{len(refs)} third-party action refs resolve')
           EOF
+      - name: No bash is handed to PowerShell
+        # A `run:` step with no shell is PowerShell on windows-latest and sh on the
+        # other OSes, so bash-only syntax fails on ONE column of the matrix while ubuntu
+        # and macos stay green - the most expensive class of bug in this program's first
+        # week, because it reads as a platform problem instead of a missing line. The
+        # rule is mechanical: a job whose runs-on can resolve to a Windows runner either
+        # sets defaults.run.shell or declares a shell on every run step.
+        run: |
+          uv run --no-project --with pyyaml python - <<'EOF'
+          import pathlib, sys, yaml
+
+          checked, offenders = 0, []
+          for wf in sorted(pathlib.Path('.github/workflows').glob('*.yml')):
+              doc = yaml.safe_load(wf.read_text(encoding='utf-8')) or {}
+              for jname, job in (doc.get('jobs') or {}).items():
+                  if not isinstance(job, dict):
+                      continue
+                  runs_on = str(job.get('runs-on', ''))
+                  strat = job.get('strategy') if isinstance(job.get('strategy'), dict) else {}
+                  matrix = strat.get('matrix') if isinstance(strat.get('matrix'), dict) else {}
+                  oses = matrix.get('os') or matrix.get('include') or []
+                  if isinstance(oses, str):          # a fromJSON(needs.plan...) matrix
+                      oses = [oses]
+                  windows = ('windows' in runs_on.lower() or 'matrix' in runs_on
+                             or any('windows' in str(o).lower() for o in oses))
+                  if not windows:
+                      continue
+                  job_shell = ((job.get('defaults') or {}).get('run') or {}).get('shell')
+                  for i, step in enumerate(job.get('steps') or []):
+                      if not isinstance(step, dict) or 'run' not in step:
+                          continue
+                      checked += 1
+                      shell = step.get('shell') or job_shell
+                      if shell not in ('bash', 'sh'):
+                          offenders.append(
+                              f"{wf.name} :: {jname} :: step {i} "
+                              f"{step.get('name', '(unnamed)')!r} -> shell={shell or 'inherited (pwsh on windows)'}")
+
+          if offenders:
+              print('::error::steps a Windows runner would give to PowerShell:')
+              for o in offenders:
+                  print(f'  {o}')
+              print('  fix per job: defaults: { run: { shell: bash } }')
+              sys.exit(1)
+          print(f'{checked} run steps in windows-capable jobs, all bash')
+          EOF
       - name: Lint workflows with actionlint
         # PyYAML happily accepts files that GitHub REJECTS (a bad expression, a
         # tab, a duplicate key). Exactly such a file made every repo's first run
