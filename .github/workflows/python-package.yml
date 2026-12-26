@@ -233,7 +233,7 @@ jobs:
           fi
       - name: Upload coverage
         if: inputs.coverage == 'codecov' && always() && steps.cov.outputs.upload == 'true'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v6
         with:
           token: ${{ secrets.codecov_token }}
           fail_ci_if_error: false
