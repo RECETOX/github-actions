@@ -40,6 +40,59 @@ jobs:
               print('\n'.join(bad)); sys.exit(1)
           print('all YAML OK')
           EOF
+      - name: Every third-party action ref exists
+        # Nothing else in this repo can see a wrong `uses:` ref. actionlint validates
+        # syntax, not refs, and the YAML parsers accept anything - but GitHub resolves
+        # the ref in "Set up job", so one unresolvable ref fails every matrix cell of
+        # every caller at once. That is exactly what astral-sh/setup-uv@v10 did: the
+        # action is real and has v10.4.2, but publishes no `v10` tag, so the whole
+        # Python fleet died on "unable to find version `v10`".
+        #
+        # Subpath actions (github/codeql-action/init@v3) are checked against their
+        # repository - the first two path segments - because that is where the ref
+        # lives. Tags are checked before branches, like GitHub does.
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          python - <<'EOF'
+          import pathlib, re, subprocess, sys
+
+          refs = set()
+          files = list(pathlib.Path('.github/workflows').glob('*.yml'))
+          files += list(pathlib.Path('actions').glob('*/action.yml'))
+          for p in files:
+              for m in re.finditer(r'uses:\s*([A-Za-z0-9_.\-/]+)@([A-Za-z0-9_.\-]+)',
+                                   p.read_text(encoding='utf-8')):
+                  action, ref = m.group(1), m.group(2)
+                  if action.startswith(('RECETOX/github-actions', './')):
+                      continue
+                  refs.add(('/'.join(action.split('/')[:2]), ref))
+
+          bad = []
+          for repo, ref in sorted(refs):
+              url = f'https://github.com/{repo}'
+              try:
+                  ok = any(subprocess.run(['git', 'ls-remote', '--exit-code', url,
+                                           f'refs/{kind}/{ref}'],
+                                          capture_output=True, timeout=90).returncode == 0
+                           for kind in ('tags', 'heads'))
+              except subprocess.TimeoutExpired:
+                  ok = False
+                  print(f'  timeout resolving {repo}@{ref}')
+              print(f"  {'ok  ' if ok else 'FAIL'} {repo}@{ref}")
+              if not ok:
+                  bad.append(f'{repo}@{ref}')
+
+          if bad:
+              print('::error::unresolvable action refs: ' + ', '.join(bad))
+              print('  what tags that repo really has:')
+              for ref in bad:
+                  repo = ref.rsplit('@', 1)[0]
+                  print(f'    git ls-remote https://github.com/{repo} | grep -F {ref.rsplit("@", 1)[1]}')
+              sys.exit(1)
+          print(f'{len(refs)} third-party action refs resolve')
+          EOF
       - name: Lint workflows with actionlint
         # PyYAML happily accepts files that GitHub REJECTS (a bad expression, a
         # tab, a duplicate key). Exactly such a file made every repo's first run

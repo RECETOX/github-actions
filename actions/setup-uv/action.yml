@@ -84,7 +84,15 @@ runs:
       # "sh: line 2056: unzip: command not found" while ubuntu and macos passed.
       # This action downloads and extracts uv itself on all three OSes, and still
       # installs exactly the version our pin file names.
-      uses: astral-sh/setup-uv@v10
+      #
+      # Pinned to the full tag, not `@v10`, because astral-sh/setup-uv publishes no
+      # `v10` major tag: "Unable to resolve action `astral-sh/setup-uv@v10`, unable to
+      # find version `v10`" was the next failure after the unzip fix, and it took down
+      # every Python job on every OS. Do not "simplify" this to `@v1` either - that tag
+      # exists but is a Sept 2024 commit, so it would resolve and install a two-year-old
+      # action in silence. self-test.yml now checks that every third-party `uses:` ref
+      # exists on its remote, which is the check that would have caught this locally.
+      uses: astral-sh/setup-uv@v10.4.2
       with:
         version: ${{ steps.uvpin.outputs.version }}
         # Caching stays ours: the actions/cache step above keys on the caller's
