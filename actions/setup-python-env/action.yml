@@ -62,7 +62,10 @@ runs:
         exit "$fail"
 
     - name: Set up CPython interpreter
-      uses: actions/setup-python@v6
+      # v7, the same major the workflows use. Dependabot's `directory: /` entry used to
+      # scan workflows only, so the 6->7 PR updated five call sites and missed this one
+      # until .github/dependabot.yml listed the action directories too.
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ inputs.python-version }}
 

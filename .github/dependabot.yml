@@ -1,11 +1,21 @@
 version: 2
 updates:
-  # Major-tag updates for the actions used in this repo's workflows.
-  # versions/tool-versions.txt (uv/ruff/mypy/... pins) is bumped deliberately
+  # Major-tag updates for the actions used in this repo's workflows AND composite
+  # actions. versions/tool-versions.txt (uv/ruff/mypy/... pins) is bumped deliberately
   # by a human PR - see README "Pinning: what @v1 actually pins" (one PR updates the
   # whole org).
+  #
+  # The three action directories are listed explicitly, not left to a wildcard, and
+  # not left out: `directory: /` scans .github/workflows only, so PR #5 (setup-python
+  # 6->7) bumped all five call sites and missed actions/setup-python-env/action.yml.
+  # A composite that nothing watches drifts quietly, and setup-uv now installs uv
+  # through a third-party action whose pin matters.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /actions/setup-uv
+      - /actions/setup-python-env
+      - /actions/setup-r-env
     schedule:
       interval: weekly
     labels: [dependencies, ci]
