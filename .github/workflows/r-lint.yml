@@ -94,6 +94,13 @@ jobs:
           # each value with str2lang(), the same call lintr uses, and fail here naming the
           # setting.
           #
+          # Measured, on lintr 3.4.0, because guessing here produced a wrong commit once:
+          #   unknown setting name   -> WARNING, lints continue   (a typo'd key is ignored)
+          #   unparsable value       -> ERROR "Malformed config file"
+          #   value that fails to eval -> ERROR, same message
+          # So a misspelled `line_length` key silences itself quietly today, which is what
+          # the settings echo below is for: the log states which settings were read.
+          #
           # Why comments are not part of this: `#` became a legal DCF comment in R 4.6.0
           # (read.dcf, PR#18903). The same file is an error on R <= 4.5 and fine on
           # 4.6.2, which is what the runners use - a first version of this step and its
