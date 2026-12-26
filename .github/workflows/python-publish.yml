@@ -40,12 +40,6 @@ on:
         type: string
         required: false
         default: "3.12"
-      working-directory:
-        description: Package root relative to the repository root
-        type: string
-        required: false
-        default: "."
-
 permissions:
   contents: read
 
@@ -66,7 +60,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Check tag / pyproject / uv.lock agreement
-        working-directory: ${{ inputs.working-directory }}
         run: python "${{ github.workspace }}/.recetox-actions/tools/check_release_version.py" .
 
   build:
@@ -80,14 +73,13 @@ jobs:
           python-version: ${{ inputs.python_version }}
       - uses: RECETOX/github-actions/actions/setup-uv@v1
         with:
-          lockfile: ${{ inputs.working-directory }}/uv.lock
+          lockfile: uv.lock
       - name: Build
-        working-directory: ${{ inputs.working-directory }}
         run: uv build # backend comes from [build-system]; no setup.py involved
       - uses: actions/upload-artifact@v7
         with:
           name: dist
-          path: ${{ inputs.working-directory }}/dist/
+          path: dist/
 
   check:
     name: twine check

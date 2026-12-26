@@ -43,11 +43,6 @@ name: R lint (reusable)
 on:
   workflow_call:
     inputs:
-      working-directory:
-        description: Path to the R package root, relative to the repository root.
-        required: false
-        type: string
-        default: '.'
       fail_on_lint:
         description: Fail the job when lintr reports at least one lint.
         required: false
@@ -73,7 +68,6 @@ jobs:
           r-version: release
           extra-packages: any::lintr, any::jsonlite
           needs: lint
-          working-directory: ${{ inputs.working-directory }}
 
       - name: Check out RECETOX/github-actions (shared scripts)
         uses: actions/checkout@v7
@@ -90,15 +84,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # lintr reads .lintr with read.dcf(), and a malformed one is NOT fatal: lintr
-          # catches the error, emits a warning, and continues with its DEFAULT linters.
-          # First live test of this: a .lintr whose first line was a `# comment` produced
-          #   Warning encountered while loading config: Invalid DCF format...
-          # and the job went green - linting a repo whose org settings (line length 100)
-          # were never applied. That is the same class of failure as a pkgdown job that
-          # builds nothing or docs that pass on a different builder: green, and not
-          # checking what the repo thinks it checks. So the config is parsed here first,
-          # loudly, in the same shape docs.yml uses for .readthedocs.yaml.
+          # Two checks, because .lintr has two ways to be wrong.
+          #
+          # The file shape belongs to read.dcf(): a line without a colon, or an empty
+          # file, is a parse error there. The *value* of each setting is R code, and
+          # read.dcf never compiles it - `linters: linters_with_defaults(` (an unclosed
+          # call) parses as DCF perfectly and then fails inside lintr as "Malformed config
+          # file (.lintr)", which names the file but reads like a linter crash. So compile
+          # each value with str2lang(), the same call lintr uses, and fail here naming the
+          # setting.
+          #
+          # Why comments are not part of this: `#` became a legal DCF comment in R 4.6.0
+          # (read.dcf, PR#18903). The same file is an error on R <= 4.5 and fine on
+          # 4.6.2, which is what the runners use - a first version of this step and its
+          # fixture were written against R 4.3.3 and were wrong about CI. Anything that
+          # varies with the runner's R minor version is not a gate, so the two checks
+          # above are the ones that hold on every supported version.
           if [ -f .lintr.R ]; then
             echo "config file: .lintr.R (R syntax) - parsed by lintr, not by read.dcf()"
             Rscript -e 'invisible(parse(".lintr.R"))'
@@ -113,13 +114,29 @@ jobs:
           Rscript -e '
             vals <- tryCatch(read.dcf(".lintr", all = TRUE),
                              error = function(e) { cat(conditionMessage(e), "\n"); quit(status = 1) })
+            # read.dcf only checks the file shape. A value that is not parseable R survives
+            # it and dies later inside lintr ("Malformed config file (.lintr)"), which
+            # points at the file but reads like a linter crash. lintr itself compiles each
+            # value with str2lang(), so do the same here: same rule, same versions, and an
+            # error that names the setting.
+            bad <- character()
+            for (f in colnames(vals)) {
+              v <- vals[[1, f]]
+              tryCatch(str2lang(v), error = function(e)
+                bad <<- c(bad, sprintf("%s: %s | value starts: %s", f, sub("\n.*", "", conditionMessage(e)),
+                                       substr(gsub("\n", " ", v), 1, 60))))
+            }
+            if (length(bad)) {
+              cat("these .lintr settings are not parseable R code:\n  ",
+                  paste(bad, collapse = "\n  "), "\n", sep = "")
+              quit(status = 1)
+            }
             cat("config file: .lintr, settings:", paste(colnames(vals), collapse = ", "), "\n")
             for (f in colnames(vals)) {
               cat(sprintf("  %s = %s\n", f, gsub("\n", " ", substr(vals[[1, f]], 1, 70))))
             }'
 
       - name: Lint package
-        working-directory: ${{ inputs.working-directory }}
         shell: bash
         run: |
           # Run lintr without failing here; dump the results as JSON for the
@@ -152,7 +169,6 @@ jobs:
 
       - name: Annotate lints
         env:
-          LINTR_RESULTS: ${{ inputs.working-directory }}/lintr_results.json
-          LINTR_PREFIX: ${{ inputs.working-directory }}
+          LINTR_RESULTS: lintr_results.json
           FAIL_ON_LINT: ${{ inputs.fail_on_lint }}
         run: Rscript .recetox-gh-actions/scripts/lintr-annotations.R "$LINTR_RESULTS"

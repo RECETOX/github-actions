@@ -29,22 +29,11 @@ on:
         type: string
         required: false
         default: .readthedocs.yaml
-      docs_extra:
-        description: pyproject extra holding the docs tooling (installed with uv sync --extra)
-        type: string
-        required: false
-        default: docs
       fail_on_warning:
         description: Build strict (false only as a temporary, issue-linked escape hatch)
         type: boolean
         required: false
         default: true
-      working-directory:
-        description: Package root relative to the repository root
-        type: string
-        required: false
-        default: "."
-
 permissions:
   contents: read
 
@@ -65,10 +54,9 @@ jobs:
           lockfile: ""   # the project env (with its own lock) comes next
       - id: rtd
         name: Validate .readthedocs.yaml (and take the build parameters from it)
-        working-directory: ${{ inputs.working-directory }}
         env:
           RTD_CONFIG: ${{ inputs.rtd_config }}
-          DOCS_EXTRA: ${{ inputs.docs_extra }}
+          DOCS_EXTRA: docs
         run: |
           set -euo pipefail
           uv run --no-project --with pyyaml python \
@@ -76,11 +64,9 @@ jobs:
       - uses: RECETOX/github-actions/actions/setup-python-env@v1
         with:
           python-version: ${{ steps.rtd.outputs.python }}
-          extras: ${{ format('[{0}]', inputs.docs_extra) }}
-          working-directory: ${{ inputs.working-directory }}
+          extras: '[docs]'
       - name: Build
         id: build
-        working-directory: ${{ inputs.working-directory }}
         run: |
           set -euo pipefail
           BUILDER='${{ steps.rtd.outputs.builder }}'
@@ -98,7 +84,7 @@ jobs:
               if [ -n "$STRICT" ]; then FLAGS=(-W --keep-going); fi
               uv run --no-sync python -c 'import sphinx' 2>/dev/null \
                 || { echo "::error::sphinx is not installed - RTD will not have it either:" \
-                          " uv add --optional ${{ inputs.docs_extra }} sphinx"; exit 1; }
+                          " uv add --optional docs sphinx"; exit 1; }
               uv run --no-sync python -m sphinx -b html "${FLAGS[@]}" "$DOCS_DIR" "$OUT"
               ;;
             mkdocs)
@@ -107,7 +93,7 @@ jobs:
               if [ -n "$STRICT" ]; then FLAGS=(--strict); fi
               uv run --no-sync python -c 'import mkdocs' 2>/dev/null \
                 || { echo "::error::mkdocs is not installed - RTD will not have it either:" \
-                          " uv add --optional ${{ inputs.docs_extra }} mkdocs"; exit 1; }
+                          " uv add --optional docs mkdocs"; exit 1; }
               uv run --no-sync mkdocs build -f "$CONF" "${FLAGS[@]}"
               ;;
             *)
@@ -116,7 +102,6 @@ jobs:
           echo "outdir=$OUT" >> "$GITHUB_OUTPUT"
           echo "outdir_abs=$PWD/$OUT" >> "$GITHUB_OUTPUT"
       - name: Report version drift against the org standard (advisory)
-        working-directory: ${{ inputs.working-directory }}
         run: |
           set -uo pipefail
           BUILDER='${{ steps.rtd.outputs.builder }}'
@@ -131,7 +116,7 @@ jobs:
           if [ "${GOT%%.*}" != "${WANT%%.*}" ]; then
             echo "::warning title=docs tooling drift::this repo builds docs with ${BUILDER} ${GOT}" \
                  "while the org standard is ${WANT} - harmonise with" \
-                 "'uv add --optional ${{ inputs.docs_extra }} \"${BUILDER}==${WANT}\" && uv lock'"
+                 "'uv add --optional docs \"${BUILDER}==${WANT}\" && uv lock'"
           else
             echo "${BUILDER} ${GOT} (org standard ${WANT}) - same major, fine"
           fi

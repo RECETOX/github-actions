@@ -49,11 +49,6 @@ on:
         required: false
         type: string
         default: '["release"]'
-      covr:
-        description: Run test coverage with covr and upload it to Codecov.
-        required: false
-        type: boolean
-        default: true
       check_flags:
         description: >-
           R expression for rcmdcheck's `args` parameter, passed to the `args`
@@ -68,11 +63,6 @@ on:
         required: false
         type: string
         default: ''
-      working-directory:
-        description: Path to the R package root, relative to the repository root.
-        required: false
-        type: string
-        default: '.'
     secrets:
       codecov_token:
         description: >-
@@ -128,14 +118,12 @@ jobs:
           r-version: ${{ matrix.r_version }}
           extra-packages: any::rcmdcheck
           needs: check
-          working-directory: ${{ inputs.working-directory }}
           extra-repositories: ${{ inputs.extra_repos }}
 
       - name: Check package
         uses: r-lib/actions/check-r-package@v2
         with:
           args: ${{ inputs.check_flags }}
-          working-directory: ${{ inputs.working-directory }}
           upload-snapshots: true
           # 'upload-results' is the current name of the former
           # 'upload-artifacts' input; 'always' uploads even on success.
@@ -143,7 +131,6 @@ jobs:
 
   covr:
     name: Coverage
-    if: ${{ inputs.covr }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out the package
@@ -155,11 +142,9 @@ jobs:
           r-version: release
           extra-packages: any::covr
           needs: covr
-          working-directory: ${{ inputs.working-directory }}
           extra-repositories: ${{ inputs.extra_repos }}
 
       - name: Coverage (covr) with Codecov upload
-        working-directory: ${{ inputs.working-directory }}
         shell: bash
         env:
           # Empty when the caller passes no secret.

@@ -46,17 +46,19 @@ Build and publish are CI's job, in that order: `uv build` -> `uvx twine check di
 ## Workflows to call
 
 All inputs are optional; each row lists the ones a caller normally passes. Most
-workflows also take `working-directory` for packages in a subdirectory.
+Every package in this org lives at the root of its repository, so no workflow takes a
+package-directory input: if a repo ever needs one, that is a decision to add it back,
+not a knob to discover.
 
 | Workflow | For | Inputs |
 |---|---|---|
 | `python-package.yml` | the whole Python test suite | `python_versions` `os` `exclude` `extras` `coverage` |
 | `python-publish.yml` | release -> PyPI | `test_pypi`; caller grants `id-token: write` |
-| `docs.yml` | prove the RTD build works | `docs_extra` `fail_on_warning` `rtd_config` |
+| `docs.yml` | prove the RTD build works | `fail_on_warning` `rtd_config` |
 | `conda-smoke.yml` | a published conda artifact installs and imports | `package` `module` `channel` |
 | `codeql.yml` | security scan | `language` - prefer org *default setup* over calling this |
 | `housekeeping.yml` | CITATION.cff, link check, board automation | `cff` `link_check` |
-| `r-package.yml` | `R CMD check` + coverage | `os` `r_versions` `covr` `check_flags` |
+| `r-package.yml` | `R CMD check` + coverage | `os` `r_versions` `check_flags` |
 | `r-lint.yml` | lintr | `fail_on_lint` |
 | `r-pkgdown.yml` | pkgdown site -> Pages | `deploy` `deploy_branch` `destination_dir` |
 | `r-rhub.yml` | external-platform check | `config` + the **repo** secret `RHUB_TOKEN` |

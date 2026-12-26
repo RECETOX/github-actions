@@ -64,16 +64,6 @@ on:
         type: string
         required: false
         default: codecov
-      pytest_args:
-        description: Extra arguments appended to pytest
-        type: string
-        required: false
-        default: ""
-      working-directory:
-        description: Package root relative to the repository root
-        type: string
-        required: false
-        default: "."
     secrets:
       codecov_token:
         description: >
@@ -121,12 +111,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: uv-only policy (D7)
-        working-directory: ${{ inputs.working-directory }}
         run: python "${{ github.workspace }}/.recetox-actions/tools/check_uv_only.py" .
       - name: Declared range vs CI matrix
         env:
           MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
-        working-directory: ${{ inputs.working-directory }}
         run: python "${{ github.workspace }}/.recetox-actions/tools/check_declared_range.py"
 
   lint:
@@ -139,14 +127,11 @@ jobs:
         uses: RECETOX/github-actions/actions/setup-python-env@v1
         with:
           python-version: "3.12"
-          working-directory: ${{ inputs.working-directory }}
       - name: ruff check
-        working-directory: ${{ inputs.working-directory }}
         run: |
           RUFF_V="$(grep '^ruff==' '${{ steps.pyenv.outputs.constraints }}' | cut -d= -f3)"
           uvx "ruff==${RUFF_V}" check .
       - name: ruff format --check
-        working-directory: ${{ inputs.working-directory }}
         run: |
           RUFF_V="$(grep '^ruff==' '${{ steps.pyenv.outputs.constraints }}' | cut -d= -f3)"
           uvx "ruff==${RUFF_V}" format --check .
@@ -162,9 +147,7 @@ jobs:
         with:
           python-version: "3.12"
           extras: ${{ inputs.extras }}
-          working-directory: ${{ inputs.working-directory }}
       - name: mypy
-        working-directory: ${{ inputs.working-directory }}
         run: |
           set -euo pipefail
           if ! grep -q '^\[tool\.mypy\]' pyproject.toml 2>/dev/null && [ ! -f mypy.ini ] && [ ! -f setup.cfg ]; then
@@ -212,9 +195,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           extras: ${{ inputs.extras }}
-          working-directory: ${{ inputs.working-directory }}
       - name: pytest
-        working-directory: ${{ inputs.working-directory }}
         run: |
           INJECT=()
           if ! uv run --no-sync python -c 'import pytest' >/dev/null 2>&1; then
@@ -225,7 +206,7 @@ jobs:
           fi
           # plain `pytest`: the whole suite must be CI-safe (self-skipping tests,
           # never a deselected subset).
-          uv run --no-sync "${INJECT[@]}" pytest -v ${{ inputs.pytest_args }}
+          uv run --no-sync "${INJECT[@]}" pytest -v
       - name: Decide whether coverage can be uploaded
         id: cov
         if: inputs.coverage == 'codecov' && always()
@@ -246,4 +227,3 @@ jobs:
           token: ${{ secrets.codecov_token }}
           fail_ci_if_error: false
           flags: ${{ matrix.os }}-py${{ matrix.python }}
-          working-directory: ${{ inputs.working-directory }}

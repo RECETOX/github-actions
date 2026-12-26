@@ -46,11 +46,6 @@ name: R pkgdown site (reusable)
 on:
   workflow_call:
     inputs:
-      working-directory:
-        description: Path to the R package root, relative to the repository root.
-        required: false
-        type: string
-        default: '.'
       deploy:
         description: >-
           Deploy the site to GitHub Pages. Set this to true only from a
@@ -95,10 +90,8 @@ jobs:
           r-version: release
           extra-packages: any::pkgdown, local::.
           needs: website
-          working-directory: ${{ inputs.working-directory }}
 
       - name: Build site
-        working-directory: ${{ inputs.working-directory }}
         shell: bash
         run: Rscript -e 'pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)'
 
@@ -106,7 +99,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: pkgdown-site
-          path: ${{ inputs.working-directory }}/docs
+          path: docs
           retention-days: 7
           # Keep .nojekyll and friends.
           include-hidden-files: true
