@@ -39,7 +39,8 @@ inputs:
   extra-packages:
     description: >-
       Extra packages for setup-r-dependencies' `extra-packages` input, e.g.
-      'any::rcmdcheck' or 'any::pkgdown, local:.'.
+      'any::rcmdcheck' or 'any::pkgdown, local::.' - note the TWO colons in the
+      local ref, which pkgdepends requires (see r-pkgdown.yml).
     required: false
     default: ''
   needs:

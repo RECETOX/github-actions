@@ -84,12 +84,16 @@ jobs:
 
       - name: Set up R environment
         # Shared composite action (deps in one place):
-        # actions/setup-r-env/action.yml in this repository. 'local:.'
-        # installs the package itself; 'website' pulls Config/Needs/website.
+        # actions/setup-r-env/action.yml in this repository. 'local::.' installs the
+        # package itself; 'website' pulls Config/Needs/website. The ref is TWO colons:
+        # pkgdepends parses `local:.` (one colon) as unparseable, which is what killed
+        # this job on the first run that reached it - "Cannot parse package: local:." -
+        # and the single-colon form is still circulating in older snippets. `local::.`
+        # is what r-lib/actions' own v2 pkgdown example uses.
         uses: RECETOX/github-actions/actions/setup-r-env@v1
         with:
           r-version: release
-          extra-packages: any::pkgdown, local:.
+          extra-packages: any::pkgdown, local::.
           needs: website
           working-directory: ${{ inputs.working-directory }}
 
