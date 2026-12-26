@@ -177,6 +177,36 @@ jobs:
         # read '' as "skip" - so a renamed secret loses capability silently.
         run: |
           uv run --no-project --with pyyaml python tools/check_secret_decls.py
+      - name: Documented inputs match declared inputs
+        # A workflow_call rejects a caller that passes an input it does not declare, and
+        # the whole calling job fails - so a README row or a header Usage example still
+        # naming a removed input is a trap laid for the next repository that migrates, and
+        # it stays green until someone copies it. Four inputs were removed in v1.0.7 and
+        # two stale mentions survived that edit, which is why this is a gate.
+        run: |
+          set -euo pipefail
+          uv run --no-project --with pyyaml python tools/check_input_docs.py
+          # and the gate can still go red: name an input the workflow no longer declares.
+          # Done with python and a quoted heredoc rather than sed, because the README's
+          # cells are backtick-quoted and a single-quoted sed script containing backticks
+          # is exactly what shellcheck's SC2016 flags.
+          TMP=$(mktemp -d)
+          mkdir -p "$TMP/.github/workflows"
+          cp README.md "$TMP/README.md"
+          cp .github/workflows/python-package.yml "$TMP/.github/workflows/"
+          python3 - "$TMP/README.md" <<'PYEOF'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          old, new = "`python_versions`", "`python_versions` `pytest_args`"
+          text = p.read_text(encoding="utf-8")
+          assert old in text, "harness assumes the README names python_versions"
+          p.write_text(text.replace(old, new, 1), encoding="utf-8")
+          PYEOF
+          if uv run --no-project --with pyyaml python tools/check_input_docs.py "$TMP" >/dev/null; then
+            echo "::error::the input-docs gate accepted a README row for a removed input"
+            exit 1
+          fi
+          echo "gate goes red on a stale documented input, as it must"
       - name: org constants are filled or explicitly UNSET
         run: |
           set -euo pipefail

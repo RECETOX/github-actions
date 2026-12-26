@@ -23,9 +23,9 @@
 # Notes:
 #   * RHUB_TOKEN is only needed for private repositories / paid r-hub
 #     resources; public repos work without it.
-#   * The r-hub v1 actions operate on the repository ROOT; the
-#     working-directory input is honoured for artifact collection only -- for
-#     packages in subdirectories use r-package.yml instead.
+#   * The r-hub v1 actions operate on the repository ROOT, so there is no
+#     package-directory input here: check artifacts are collected from the root.
+#     Every R package in this org has its DESCRIPTION at the repository root.
 #   * Pinned action majors: r-hub/actions v1 -- see versions/r-versions.json.
 # ---------------------------------------------------------------------------
 name: R-hub check (reusable)
@@ -33,14 +33,6 @@ name: R-hub check (reusable)
 on:
   workflow_call:
     inputs:
-      working-directory:
-        description: >-
-          Path to the R package root, relative to the repository root (used
-          for the check-result artifacts; see the header note about the
-          r-hub actions expecting the package at the repository root).
-        required: false
-        type: string
-        default: '.'
       config:
         description: >-
           Comma-separated list of r-hub platforms, passed to
@@ -117,7 +109,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: rhub-container-${{ strategy.job-index }}-check-results
-          path: ${{ inputs.working-directory }}/check
+          path: check
           if-no-files-found: ignore
 
   other-platforms:
@@ -168,5 +160,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: rhub-${{ matrix.config.os }}-check-results
-          path: ${{ inputs.working-directory }}/check
+          path: check
           if-no-files-found: ignore

@@ -27,12 +27,22 @@
 #     out). It comes from main, like the other tool checkouts: see "What a tag
 #     actually pins" in the README - helper scripts must stay compatible with
 #     every released tag.
-#   * The package's .lintr is read by read.dcf(), which is stricter than it
-#     looks: NO comment lines, NO blank lines, one field per line (a folded
-#     value may continue on indented lines). A file that starts with "# ..."
-#     fails with "Invalid DCF format", and a blank line between fields makes
-#     lintr report "Malformed config setting <field>" for the fields before it.
-#     Keep .lintr files free of comments and document them in DEVELOPMENT.md.
+#   * The package's .lintr is read by read.dcf(), and its value by lintr as R code,
+#     so it is stricter than it looks. What is actually enforced, measured on lintr
+#     3.4.0 rather than assumed:
+#       - one field per line; a folded value may continue on INDENTED lines
+#       - no blank line between fields: a blank line ends the DCF record, the next
+#         value comes back NA, and lintr reports "Malformed config file (.lintr)"
+#       - every setting needs a parseable R value; `linters: linters_with_defaults(`
+#         (unclosed) is valid DCF and still refused
+#       - a setting NAME lintr does not know only WARNS ("Found unused settings"),
+#         which is why this job echoes the settings it read - a typo'd key otherwise
+#         silently means lintr's own defaults
+#     Comments are not in that list on purpose: '#' became a legal DCF comment in R
+#     4.6.0 (read.dcf, PR#18903), so a commented .lintr is an error on R <= 4.5 and
+#     fine on R >= 4.6. Keep .lintr comment-free anyway, so the file means the same
+#     thing on every R a contributor might have, and document the settings in
+#     DEVELOPMENT.md where they can actually be read.
 #   * Action majors are whatever the `uses:` lines below say; Dependabot bumps
 #     them in this repo only (see .github/dependabot.yml). They are not duplicated
 #     into prose here on purpose - a previous "pinned: checkout v5" comment was
@@ -126,9 +136,21 @@ jobs:
             # points at the file but reads like a linter crash. lintr itself compiles each
             # value with str2lang(), so do the same here: same rule, same versions, and an
             # error that names the setting.
+            # read.dcf() parses a *record* per blank-line-separated block, and a value
+            # after a blank line comes back NA rather than an error. Both are invisible to
+            # a shape check and both make lintr refuse the file, so check them here:
+            # measured on lintr 3.4.0, "blank line between fields" and "two records" pass
+            # read.dcf and fail lint_package() with "Malformed config file (.lintr)".
             bad <- character()
+            if (nrow(vals) > 1) {
+              bad <- c(bad, sprintf("the file is %d DCF records - a blank line ends a record, so everything after one is ignored or corrupt", nrow(vals)))
+            }
             for (f in colnames(vals)) {
               v <- vals[[1, f]]
+              if (is.na(v) || !nzchar(trimws(v))) {
+                bad <- c(bad, sprintf("%s: has no value (a blank line before it, or nothing after the colon)", f))
+                next
+              }
               tryCatch(str2lang(v), error = function(e)
                 bad <<- c(bad, sprintf("%s: %s | value starts: %s", f, sub("\n.*", "", conditionMessage(e)),
                                        substr(gsub("\n", " ", v), 1, 60))))

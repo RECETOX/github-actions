@@ -45,23 +45,27 @@ Build and publish are CI's job, in that order: `uv build` -> `uvx twine check di
 
 ## Workflows to call
 
-All inputs are optional; each row lists the ones a caller normally passes. Most
+All inputs are optional; each row lists every input that workflow declares, so a caller
+never has to open the YAML to know what exists. The Inputs column is checked against the
+workflow files by a self-test step, because an input that is documented but not declared
+fails the whole call with "Unexpected input(s)".
+
 Every package in this org lives at the root of its repository, so no workflow takes a
 package-directory input: if a repo ever needs one, that is a decision to add it back,
 not a knob to discover.
 
 | Workflow | For | Inputs |
 |---|---|---|
-| `python-package.yml` | the whole Python test suite | `python_versions` `os` `exclude` `extras` `coverage` |
-| `python-publish.yml` | release -> PyPI | `test_pypi`; caller grants `id-token: write` |
+| `python-package.yml` | the whole Python test suite | `python_versions` `os` `exclude` `extras` `run_lint` `run_typecheck` `coverage` |
+| `python-publish.yml` | release -> PyPI; caller grants `id-token: write` | `test_pypi` `python_version` |
 | `docs.yml` | prove the RTD build works | `fail_on_warning` `rtd_config` |
-| `conda-smoke.yml` | a published conda artifact installs and imports | `package` `module` `channel` |
-| `codeql.yml` | security scan | `language` - prefer org *default setup* over calling this |
+| `conda-smoke.yml` | a published conda artifact installs and imports | `package` `module` `channel` `python_version` `smoke_cmd` |
+| `codeql.yml` | security scan - prefer org *default setup* over calling this | `language` `build_mode` |
 | `housekeeping.yml` | CITATION.cff, link check, board automation | `cff` `link_check` |
-| `r-package.yml` | `R CMD check` + coverage | `os` `r_versions` `check_flags` |
+| `r-package.yml` | `R CMD check` + coverage | `os` `r_versions` `check_flags` `extra_repos` |
 | `r-lint.yml` | lintr | `fail_on_lint` |
 | `r-pkgdown.yml` | pkgdown site -> Pages | `deploy` `deploy_branch` `destination_dir` |
-| `r-rhub.yml` | external-platform check | `config` + the **repo** secret `RHUB_TOKEN` |
+| `r-rhub.yml` | external-platform check; needs the **repo** secret `RHUB_TOKEN` | `config` |
 
 Two non-library workflows belong to this repo itself: `self-test.yml` (the merge gate)
 and `matrix-refresh.yml` (monthly supported-Python PR).

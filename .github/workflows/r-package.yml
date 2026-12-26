@@ -17,10 +17,11 @@
 #     pkg:
 #       uses: RECETOX/github-actions/.github/workflows/r-package.yml@v1
 #       with:
-#         covr: true
 #         check_flags: 'c("--no-manual", "--as-cran")'
 #       secrets:
 #         codecov_token: ${{ secrets.CODECOV_TOKEN }}
+#   (covr is not an input: R coverage is org policy, so the Coverage job always runs -
+#    it warns rather than fails while the org token is missing)
 #
 # Notes:
 #   * Action majors are whatever the `uses:` lines say; Dependabot bumps them in

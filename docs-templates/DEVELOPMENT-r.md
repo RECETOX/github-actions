@@ -29,7 +29,7 @@ Never edit `NAMESPACE` or `man/` by hand; regenerate with
 devtools::check()       # mirrors the shared r-package.yml workflow (R CMD check)
 lintr::lint_package()   # mirrors the shared r-lint.yml workflow
 pkgdown::build_site()   # preview the reference site (docs/)
-covr::codecov()         # coverage; CI uploads to Codecov when covr is enabled
+covr::codecov()         # coverage; r-package.yml always runs it, CI uploads with the token
 ```
 
 Fix notes, warnings and errors before opening a pull request; CI will be

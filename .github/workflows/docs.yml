@@ -16,9 +16,11 @@
 # Usage:
 #   docs:
 #     uses: RECETOX/github-actions/.github/workflows/docs.yml@v1
-#     with:
-#       docs_extra: docs
-# (permissions default to contents: read - no deploy, so nothing else is needed)
+# Nothing to pass unless the config file is not .readthedocs.yaml at the repo root,
+# in which case `with: { rtd_config: docs/.readthedocs.yaml }`. The docs extras are
+# whatever .readthedocs.yaml already says - RTD reads that name, so CI reads the same
+# one and there is no input to set. Permissions default to contents: read: no deploy,
+# so nothing else is needed.
 name: docs (reusable)
 
 on:
