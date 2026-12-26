@@ -86,6 +86,38 @@ jobs:
           # scripts must therefore stay compatible with every released tag.
           ref: main
 
+      - name: Validate .lintr
+        shell: bash
+        run: |
+          set -euo pipefail
+          # lintr reads .lintr with read.dcf(), and a malformed one is NOT fatal: lintr
+          # catches the error, emits a warning, and continues with its DEFAULT linters.
+          # First live test of this: a .lintr whose first line was a `# comment` produced
+          #   Warning encountered while loading config: Invalid DCF format...
+          # and the job went green - linting a repo whose org settings (line length 100)
+          # were never applied. That is the same class of failure as a pkgdown job that
+          # builds nothing or docs that pass on a different builder: green, and not
+          # checking what the repo thinks it checks. So the config is parsed here first,
+          # loudly, in the same shape docs.yml uses for .readthedocs.yaml.
+          if [ -f .lintr.R ]; then
+            echo "config file: .lintr.R (R syntax) - parsed by lintr, not by read.dcf()"
+            Rscript -e 'invisible(parse(".lintr.R"))'
+            exit 0
+          fi
+          if [ ! -f .lintr ]; then
+            echo "::warning title=no .lintr::this package has no .lintr, so lintr's own defaults apply" \
+                 "instead of the org's (line_length_linter(100) etc.) - copy the one from" \
+                 "RECETOX/r-package-template unless the difference is deliberate"
+            exit 0
+          fi
+          Rscript -e '
+            vals <- tryCatch(read.dcf(".lintr", all = TRUE),
+                             error = function(e) { cat(conditionMessage(e), "\n"); quit(status = 1) })
+            cat("config file: .lintr, settings:", paste(colnames(vals), collapse = ", "), "\n")
+            for (f in colnames(vals)) {
+              cat(sprintf("  %s = %s\n", f, gsub("\n", " ", substr(vals[[1, f]], 1, 70))))
+            }'
+
       - name: Lint package
         working-directory: ${{ inputs.working-directory }}
         shell: bash
