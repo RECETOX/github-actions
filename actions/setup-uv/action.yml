@@ -58,7 +58,7 @@ runs:
 
     - name: Cache uv downloads
       if: inputs.lockfile != ''
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ runner.temp }}/uv-cache
         key: uv-${{ runner.os }}-${{ hashFiles(inputs.lockfile) }}
