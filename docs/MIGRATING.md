@@ -113,7 +113,13 @@ cannot run on the new matrix - justify in the PR body).
    DESCRIPTION `Depends`; R-hub repos (mzmlr) may keep the bespoke rhub until
    `r-rhub.yml` is proven. R packages keep their own toolchain - D7 is about
    Python; their `environment.yml` dev jobs are replaced by `setup-r-env`
-   unless the repo ships a conda recipe (then keep it as an extra job).
+   unless the repo ships a conda recipe (then keep it as an extra job). Do not
+   run `check_uv_only.py`, `check_declared_range.py` or `check_rtd_config.py`
+   against an R repository: they are the `policy` job of `python-package.yml`
+   and nothing else, so on an R package they report "no pyproject.toml", "no
+   requires-python", "no .readthedocs.yaml" - correct for Python, meaningless
+   for R, and a D7 hit on an R repo's conda file would be a false positive.
+   An R repository without a `pyproject.toml` is not a defect.
 4. SonarCloud workflows: delete, **delete the `SONAR_TOKEN` secret too**, add
    Codecov badge. (aoptk, rcx-tk - both hold one today)
 5. README recommends conda? add a `conda-smoke.yml` caller (aoptk,

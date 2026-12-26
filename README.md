@@ -52,11 +52,18 @@ fails the whole call with "Unexpected input(s)".
 
 No package in scope for this program sits in a subdirectory — `DESCRIPTION` is at the root
 of each R package the audit covers, `pyproject.toml` at the root of the Python ones — so no
-workflow takes a package-directory input. That is checked by `package_roots` in
-`tools/audit.py` rather than remembered, because it was once remembered wrongly: it is
-**false** for `xMSannotator`, whose `DESCRIPTION` lives in `xmsannotator/` (last pushed 2021,
-out of scope). If a repo in scope ever needs the input back, that is a decision to add it,
-not a knob to discover.
+workflow takes a package-directory input. That is measured, not remembered: `package_roots`
+in `tools/audit.py` reports it per repository, and a scan of all 73 org repositories on
+2026-12-26 found six whose manifest is not at the root: `galaxy` (a JS monorepo, out of scope
+by D5), `python-template` (a cookiecutter, so its path is a literal
+`{{cookiecutter.directory_name}}`), and four stragglers last touched in 2020-2022 — `apLCMS`
+and `xMSannotator` (both archived), `xMSanalyzer` (2020, fork, 4 open issues) and
+`MFAssignR_recetox` (2022, 7 open issues, superseded by `MFAssignR`, which is root-level and
+still maintained). Every repository this program migrates is root-level. The two unarchived
+stragglers are a question for the owner rather than for CI: either they are legacy and should
+say so, or `MFAssignR_recetox`'s layout has to be reconciled with `MFAssignR` before anyone
+migrates it. Adding the package-directory input back would be a decision, not a knob to
+discover.
 
 | Workflow | For | Inputs |
 |---|---|---|
