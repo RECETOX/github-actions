@@ -50,8 +50,12 @@ never has to open the YAML to know what exists. The Inputs column is checked aga
 workflow files by a self-test step, because an input that is documented but not declared
 fails the whole call with "Unexpected input(s)".
 
-Every package in this org lives at the root of its repository, so no workflow takes a
-package-directory input: if a repo ever needs one, that is a decision to add it back,
+No package in scope for this program sits in a subdirectory — `DESCRIPTION` is at the root
+of each R package the audit covers, `pyproject.toml` at the root of the Python ones — so no
+workflow takes a package-directory input. That is checked by `package_roots` in
+`tools/audit.py` rather than remembered, because it was once remembered wrongly: it is
+**false** for `xMSannotator`, whose `DESCRIPTION` lives in `xmsannotator/` (last pushed 2021,
+out of scope). If a repo in scope ever needs the input back, that is a decision to add it,
 not a knob to discover.
 
 | Workflow | For | Inputs |

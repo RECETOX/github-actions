@@ -336,6 +336,46 @@ jobs:
           ( cd "$TMP" && RELEASE_TAG=v1.2.3 python "${{ github.workspace }}/tools/check_release_version.py" . )
           ( cd "$TMP" && if RELEASE_TAG=v9.9.9 python "${{ github.workspace }}/tools/check_release_version.py" .; then
               echo "::error::tag/version mismatch must fail"; exit 1; fi )
+      - name: audit helpers (package layout, nested marker files)
+        # audit.py answers policy questions ("does any repository keep its package in a
+        # subdirectory?"), so its path helpers are tested. Both once used re.match() on a
+        # pattern written (^|/)NAME$, and re.match() only tries position 0 - every nested
+        # marker was invisible, which is how a false fleet-wide claim reached a release
+        # note. xmsannotator/DESCRIPTION is the real repository that the old scan could
+        # not see.
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "tools")
+          import audit
+          rc = 0
+          for paths, want, label in [
+              (["DESCRIPTION", "R/x.R"], ["."], "R package at root"),
+              (["pyproject.toml", "src/pkg/__init__.py"], ["."], "python package at root"),
+              (["pkg/DESCRIPTION"], ["pkg"], "R package in a subdirectory"),
+              (["a/pyproject.toml", "DESCRIPTION"], [".", "a"], "two roots, sorted"),
+              (["DESCRIPTIONX"], [], "lookalike filename must not match"),
+              (["README.md"], [], "no manifest at all"),
+          ]:
+              got = audit.package_roots(paths)
+              print(("PASS " if got == want else "FAIL ") + label + f": {got}")
+              rc |= got != want
+          for path, want in [
+              ("DESCRIPTION", True),
+              ("xmsannotator/DESCRIPTION", True),
+              ("sub/pyproject.toml", True),
+              ("conda/environment.yml", True),
+              (".github/workflows/ci.yml", True),
+              ("node_modules/x/package.json", False),
+              ("pylib/site-packages/y/requirements.txt", False),
+              ("R/plot.R", False),
+          ]:
+              got = audit.interesting(path)
+              print(("PASS " if got == want else "FAIL ") + f"interesting({path}) = {got}")
+              rc |= got != want
+          sys.exit(rc)
+          PY
       - name: R scripts syntax (if present)
         run: |
           if [ -d scripts ] && compgen -G "scripts/*.R" >/dev/null; then

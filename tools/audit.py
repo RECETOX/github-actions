@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 PY_REL = re.compile(r"Programming Language :: Python :: (3(?:\.\d+)?)")
@@ -26,6 +26,26 @@ INTEREST = re.compile(
     r"\.travis\.yml|appveyor\.yml)$")
 
 
+PKG_MANIFEST = re.compile(r"(^|/)(DESCRIPTION|pyproject\.toml)$")
+
+
+def package_roots(paths: list[str]) -> list[str]:
+    """Directories holding a package manifest; "." means the repository root.
+
+    The shared reusable workflows take no package-directory input (v1.0.7 removed the last
+    of them), so a repository whose DESCRIPTION or pyproject.toml sits in a subdirectory
+    cannot be migrated as-is - it needs either the input back or the package moved.
+
+    This exists because "every package in this org lives at the root of its repository" was
+    asserted from memory, repeated in a release note, and is false for a repository in the
+    org: xMSannotator keeps DESCRIPTION under `xmsannotator/`. Out of scope (last pushed
+    2021), but the claim was still wrong, and a claim that decides whether an input gets
+    deleted should come from a scan, not from recall.
+    """
+    roots = {str(PurePosixPath(p).parent) for p in paths if PKG_MANIFEST.search(p)}
+    return sorted({"." if r in ("", ".") else r for r in roots})
+
+
 def gh_api(path: str, raw: bool = False) -> bytes | None:
     cmd = ["gh", "api", path]
     if raw:
@@ -34,10 +54,23 @@ def gh_api(path: str, raw: bool = False) -> bytes | None:
     return None if r.returncode else r.stdout
 
 
+VENDORED = re.compile(r"(^|/)(node_modules|site-packages|\.venv|venv|vendor|testdata)/")
+
+
 def interesting(p: str) -> bool:
     if p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")):
         return True
-    return bool(INTEREST.match(p) or re.search(r"(^|/)conda[^/]*/meta\.yaml$", p))
+    # vendored trees are skipped because broadening the match below would otherwise turn
+    # the audit into a download of every third-party requirements file in the org
+    if VENDORED.search(p):
+        return False
+    # search, not match. Both patterns are written (^|/)NAME$, and re.match() only ever
+    # tries position 0 - so before this was fixed, a nested marker was invisible to the
+    # audit no matter what it was: `xmsannotator/DESCRIPTION`, `sub/pyproject.toml`,
+    # `conda/environment.yml` all failed to appear. Every "no repository in this org does
+    # X" that was read off the audit output was read off a scan that could not see
+    # subdirectories, which is how that mistake got made and repeated.
+    return bool(INTEREST.search(p) or re.search(r"(^|/)conda[^/]*/meta\.yaml$", p))
 
 
 def audit_repo(org: str, name: str, out: Path) -> dict:
@@ -120,7 +153,8 @@ def audit_repo(org: str, name: str, out: Path) -> dict:
     docs = audit_docs(org, name, files, python_repo, paths=paths)
     info.update(declared=sorted(pys), backends=sorted(backends), workflows=wfs,
                 managers=sorted(managers), uv_only=(python_repo and not violations),
-                policy_violations=violations, docs=docs, n_files=len(paths))
+                policy_violations=violations, docs=docs, n_files=len(paths),
+                package_roots=package_roots(paths))
     return info
 
 
@@ -222,6 +256,11 @@ def main() -> int:
             print(f"    - {r['repo']}: builder={d.get('builder')} rtd_cfg={d.get('rtd_cfg')} "
                   f"rtd_uv={d.get('rtd_uv')} pages_deploy={d.get('pages_deploy')} "
                   f"{d.get('problems')}")
+    off_root = [r for r in result if any(x != "." for x in (r.get("package_roots") or []))]
+    print(f"  repos whose package manifest is NOT at the repository root: {len(off_root)}"
+          f" (the reusable workflows take no package-directory input)")
+    for r in off_root:
+        print(f"    - {r['repo']}: {r['package_roots']}")
     return 0
 
 
